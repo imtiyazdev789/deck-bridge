@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Rust / Tauri
+target/
+**/*.rs.bk
+apps/desktop/dist/
+apps/desktop/src-tauri/gen/
+
+# Expo / Mobile
+apps/mobile/.expo/
+apps/mobile/dist/
+apps/mobile/android/.gradle/
+apps/mobile/modules/deckbridge-native/android/.gradle/
+apps/mobile/modules/deckbridge-native/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/build/
+apps/mobile/android/b/
+**/.cxx/
+apps/mobile/ios/
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# Environment & Local Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,16 @@
+{
+  "name": "deckbridge",
+  "version": "2.0.0",
+  "private": true,
+  "packageManager": "pnpm@9.7.0",
+  "scripts": {
+    "codegen": "cargo xtask codegen",
+    "codegen:check": "cargo xtask codegen --check",
+    "dev:desktop": "pnpm --filter desktop tauri dev",
+    "build:desktop": "pnpm --filter desktop tauri build",
+    "dev:mobile": "pnpm --filter mobile start",
+    "typecheck": "pnpm --filter @deckbridge/protocol typecheck && pnpm --filter desktop typecheck && pnpm --filter mobile typecheck",
+    "lint": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "test:rust": "cargo test -p deckbridge-protocol -p deckbridge-core"
+  }
+}

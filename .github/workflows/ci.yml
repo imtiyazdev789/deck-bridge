@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-core-and-codegen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy on headless crates
+        run: cargo clippy -p deckbridge-protocol -p deckbridge-core -p xtask --all-targets -- -D warnings
+
+      - name: Run headless Rust tests
+        run: cargo test -p deckbridge-protocol -p deckbridge-core
+
+      - name: Verify Rust-to-TS codegen has zero drift
+        run: cargo xtask codegen --check
+
+  typescript-and-desktop-ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.7.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck protocol, desktop, and mobile
+        run: pnpm typecheck
+
+      - name: Build desktop frontend
+        run: pnpm --filter desktop build
+
+  tauri-shell-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Check Tauri desktop crate
+        run: cargo check -p deckbridge-desktop

@@ -1,0 +1,196 @@
+import { create } from "zustand";
+import type {
+  AndroidThermalStatus,
+  ConnectionStatus,
+  DeckLayout,
+  DiskUsage,
+  ProcessSummary,
+  TileState,
+  ToastLevel,
+} from "@deckbridge/protocol";
+import {
+  DEFAULT_PREFS,
+  getCachedLayout,
+  getPreferences,
+  saveCachedLayout,
+  savePreferences,
+  type MobilePreferences,
+} from "../storage/mmkv";
+import type { StoredCredentials } from "../storage/auth";
+
+interface ConnectionState {
+  status: ConnectionStatus;
+  errorDetail: string | null;
+  rttMs: number | null;
+  credentials: StoredCredentials | null;
+  setCredentials: (creds: StoredCredentials | null) => void;
+  setStatus: (status: ConnectionStatus, detail?: string) => void;
+  setRttMs: (rtt: number) => void;
+}
+
+export const useConnectionStore = create<ConnectionState>((set) => ({
+  status: "disconnected",
+  errorDetail: null,
+  rttMs: null,
+  credentials: null,
+  setCredentials: (credentials) => set({ credentials }),
+  setStatus: (status, detail) => set({ status, errorDetail: detail ?? null }),
+  setRttMs: (rttMs) => set({ rttMs }),
+}));
+
+interface DeckState {
+  layout: DeckLayout | null;
+  tileStates: Record<string, TileState>;
+  activePage: number;
+  prefs: MobilePreferences;
+  toast: { title: string; body: string; level: ToastLevel } | null;
+  setLayout: (layout: DeckLayout) => void;
+  setTileStates: (states: TileState[]) => void;
+  upsertTileState: (state: TileState) => void;
+  setActivePage: (page: number) => void;
+  stepPage: (delta: number) => void;
+  updatePrefs: (patch: Partial<MobilePreferences>) => void;
+  showToast: (toast: { title: string; body: string; level: ToastLevel } | null) => void;
+}
+
+export const useDeckStore = create<DeckState>((set) => ({
+  layout: getCachedLayout(),
+  tileStates: {},
+  activePage: 0,
+  prefs: getPreferences(),
+  toast: null,
+  setLayout: (layout) => {
+    saveCachedLayout(layout);
+    set((s) => ({
+      layout,
+      activePage: Math.min(s.activePage, Math.max(0, layout.pages.length - 1)),
+    }));
+  },
+  setTileStates: (states) => {
+    const map: Record<string, TileState> = {};
+    for (const st of states) map[st.tile_id] = st;
+    set({ tileStates: map });
+  },
+  upsertTileState: (state) =>
+    set((s) => ({
+      tileStates: { ...s.tileStates, [state.tile_id]: state },
+    })),
+  setActivePage: (activePage) => set({ activePage }),
+  stepPage: (delta) =>
+    set((s) => {
+      const count = s.layout?.pages.length ?? 1;
+      if (count <= 1) return s;
+      const next = (s.activePage + delta + count) % count;
+      return { activePage: next };
+    }),
+  updatePrefs: (patch) =>
+    set((s) => {
+      const next = { ...DEFAULT_PREFS, ...s.prefs, ...patch };
+      savePreferences(next);
+      return { prefs: next };
+    }),
+  showToast: (toast) => set({ toast }),
+}));
+
+interface TelemetryState {
+  cpuLoadPct: number;
+  cpuTempC: number | null;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  gpuLoadPct: number | null;
+  gpuVramUsedMb: number | null;
+  gpuTempC: number | null;
+  netRxKbps: number;
+  netTxKbps: number;
+  disks: DiskUsage[];
+  topProcesses: ProcessSummary[];
+  applyFast: (payload: {
+    cpu_load_pct: number;
+    cpu_temp_c: number | null;
+    ram_used_mb: number;
+    ram_total_mb: number;
+    gpu_load_pct: number | null;
+    gpu_vram_used_mb: number | null;
+    net_rx_kbps: number;
+    net_tx_kbps: number;
+  }) => void;
+  applySlow: (payload: {
+    gpu_temp_c: number | null;
+    disks: DiskUsage[];
+    top_processes: ProcessSummary[];
+  }) => void;
+}
+
+export const useTelemetryStore = create<TelemetryState>((set) => ({
+  cpuLoadPct: 0,
+  cpuTempC: null,
+  ramUsedMb: 0,
+  ramTotalMb: 0,
+  gpuLoadPct: null,
+  gpuVramUsedMb: null,
+  gpuTempC: null,
+  netRxKbps: 0,
+  netTxKbps: 0,
+  disks: [],
+  topProcesses: [],
+  applyFast: (p) =>
+    set({
+      cpuLoadPct: p.cpu_load_pct,
+      cpuTempC: p.cpu_temp_c,
+      ramUsedMb: p.ram_used_mb,
+      ramTotalMb: p.ram_total_mb,
+      gpuLoadPct: p.gpu_load_pct,
+      gpuVramUsedMb: p.gpu_vram_used_mb,
+      netRxKbps: p.net_rx_kbps,
+      netTxKbps: p.net_tx_kbps,
+    }),
+  applySlow: (p) =>
+    set({
+      gpuTempC: p.gpu_temp_c,
+      disks: p.disks,
+      topProcesses: p.top_processes,
+    }),
+}));
+
+interface HealthState {
+  batteryPct: number;
+  isCharging: boolean;
+  tempCelsius: number | null;
+  thermalStatus: AndroidThermalStatus | null;
+  ambientLux: number | null;
+  setDeviceHealth: (h: {
+    batteryPct: number;
+    isCharging: boolean;
+    tempCelsius: number | null;
+    thermalStatus: AndroidThermalStatus | null;
+  }) => void;
+  setAmbientLux: (lux: number) => void;
+}
+
+export const useHealthStore = create<HealthState>((set) => ({
+  batteryPct: 100,
+  isCharging: false,
+  tempCelsius: null,
+  thermalStatus: null,
+  ambientLux: null,
+  setDeviceHealth: (h) => set(h),
+  setAmbientLux: (ambientLux) => set({ ambientLux }),
+}));
+
+export interface ActiveApprovalPrompt {
+  approvalId: string;
+  source: string;
+  title: string;
+  detail: string;
+  expiresAtMs: number;
+}
+
+interface ApprovalState {
+  prompt: ActiveApprovalPrompt | null;
+  setPrompt: (prompt: ActiveApprovalPrompt | null) => void;
+}
+
+export const useApprovalStore = create<ApprovalState>((set) => ({
+  prompt: null,
+  setPrompt: (prompt) => set({ prompt }),
+}));

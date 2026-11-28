@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "DeckBridge",
+    "slug": "deckbridge",
+    "version": "2.0.0",
+    "scheme": "deckbridge",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#000000",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.deckbridge.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0C101B"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "android.permission.WAKE_LOCK",
+        "android.permission.INTERNET"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-screen-orientation",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 240,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000"
+        }
+      ],
+      "./plugins/withWindowsShortBuildDir",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow DeckBridge to scan desktop pairing QR codes."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 29,
+            "targetSdkVersion": 36,
+            "compileSdkVersion": 37
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/deckbridge-protocol",
+    "crates/deckbridge-core",
+    "xtask",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/deckbridge/deckbridge"
+
+[workspace.dependencies]
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+base64 = "0.22"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+futures-util = "0.3"
+hex = "0.4"
+mdns-sd = "0.22.0"
+nvml-wrapper = "0.13.0"
+open = "5.3"
+rand = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+specta = { version = "=2.0.0-rc.28", features = ["derive", "function"] }
+specta-serde = "0.0.15"
+specta-typescript = "0.0.15"
+subtle = "2.6"
+sysinfo = "0.40.4"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-autostart = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-store = "2"
+tauri-plugin-updater = "2"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+uuid = { version = "1.16", features = ["v4"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
