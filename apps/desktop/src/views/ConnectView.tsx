@@ -74,7 +74,7 @@ export function ConnectView({
               <span className="font-mono text-slate-800 dark:text-neutral-200">
                 {server.host_name}
               </span>{" "}
-              • mDNS:{" "}
+              • Auto-Discovery:{" "}
               <span
                 className={
                   server.mdns_active
@@ -82,7 +82,7 @@ export function ConnectView({
                     : "text-amber-600 dark:text-amber-400"
                 }
               >
-                {server.mdns_active ? "Advertising" : server.mdns_error ?? "Inactive"}
+                {server.mdns_active ? "Active" : server.mdns_error ?? "Inactive"}
               </span>
             </p>
           </div>
@@ -97,7 +97,7 @@ export function ConnectView({
               }`}
             >
               <Cable className="h-4 w-4" />
-              USB ADB {server.adb_tunnel.active ? "Active" : server.adb_tunnel.enabled ? "Waiting" : "Off"}
+              USB Cable {server.adb_tunnel.active ? "Active" : server.adb_tunnel.enabled ? "Waiting" : "Off"}
             </button>
 
             <button
@@ -138,7 +138,7 @@ export function ConnectView({
             ))
           ) : (
             <span className="text-xs text-slate-500 dark:text-neutral-500">
-              No active LAN IPv4 addresses detected.
+              No active Wi-Fi or local network address detected.
             </span>
           )}
         </div>
@@ -157,7 +157,7 @@ export function ConnectView({
             </p>
             <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-neutral-500">
               Click <span className="text-sky-600 dark:text-sky-400">Pair New Phone</span> to scan a
-              QR code over Wi-Fi, or plug in via USB with USB ADB Tunnel enabled.
+              QR code over Wi-Fi, or connect via USB with USB Cable mode enabled.
             </p>
           </div>
         ) : (
@@ -179,7 +179,7 @@ export function ConnectView({
                         ) : (
                           <Wifi className="h-3 w-3 text-emerald-500" />
                         )}
-                        {dev.transport === "usb_adb" ? "USB ADB" : "Wi-Fi LAN"}
+                        {dev.transport === "usb_adb" ? "USB Cable" : "Wi-Fi"}
                       </span>
                       {dev.rtt_ms !== null && <span>{dev.rtt_ms} ms RTT</span>}
                     </div>

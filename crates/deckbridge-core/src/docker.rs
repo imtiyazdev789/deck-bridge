@@ -9,16 +9,9 @@ use serde_json::Value;
 
 use crate::error::{CoreError, CoreResult};
 
+#[derive(Default)]
 pub struct DockerMonitor {
     missing_until: Option<Instant>,
-}
-
-impl Default for DockerMonitor {
-    fn default() -> Self {
-        Self {
-            missing_until: None,
-        }
-    }
 }
 
 impl DockerMonitor {

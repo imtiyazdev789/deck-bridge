@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line } from "react-native-svg";
 import { Moon, X } from "lucide-react-native";
 import { BridgeMascot, type MascotMood } from "./BridgeMascot";
@@ -176,6 +176,8 @@ export function DeskClockModal({
   const theme = useAppTheme();
   const [now, setNow] = useState(() => new Date());
   const [use24h, setUse24h] = useState(false);
+  const popScale = useRef(new Animated.Value(0.9)).current;
+  const popOpacity = useRef(new Animated.Value(0)).current;
 
   const cpu = useTelemetryStore((s) => s.cpuLoadPct);
   const ramUsed = useTelemetryStore((s) => s.ramUsedMb);
@@ -184,9 +186,24 @@ export function DeskClockModal({
   useEffect(() => {
     if (!visible) return;
     setNow(new Date());
+    popScale.setValue(0.9);
+    popOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(popScale, {
+        toValue: 1,
+        friction: 6,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(popOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
-  }, [visible]);
+  }, [visible, popScale, popOpacity]);
 
   const timeMain = now.toLocaleTimeString([], {
     hour: "2-digit",
@@ -204,13 +221,18 @@ export function DeskClockModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={[styles.backdrop, { backgroundColor: theme.modalBackdrop }]} onPress={onClose}>
-        <Pressable
-          onPress={(e) => e.stopPropagation()}
+        <Animated.View
           style={[
             styles.modalCard,
-            { backgroundColor: theme.card, borderColor: theme.border },
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+              opacity: popOpacity,
+              transform: [{ scale: popScale }],
+            },
           ]}
         >
+          <Pressable onPress={(e) => e.stopPropagation()} style={styles.modalInner}>
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: theme.accent }]}>
               DECK CLOCK & COMPANION
@@ -285,7 +307,8 @@ export function DeskClockModal({
               Switch to OLED Night Clock
             </Text>
           </Pressable>
-        </Pressable>
+          </Pressable>
+        </Animated.View>
       </Pressable>
     </Modal>
   );
@@ -322,6 +345,8 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 1,
     padding: 18,
+  },
+  modalInner: {
     gap: 16,
   },
   modalHeader: {

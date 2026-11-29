@@ -227,7 +227,7 @@ const WIDGET_PALETTE: PalettePreset[] = [
     category: "system",
     label: "GPU Gauge",
     tileLabel: "GPU",
-    description: "GPU utilization, VRAM, power watts & fan %",
+    description: "GPU load, VRAM, power watts & fan %",
     defaultAccent: "#22C55E",
     defaultIcon: "gauge",
   },
@@ -876,7 +876,7 @@ export function StudioView({
 
               <div>
                 <label className="block text-slate-600 dark:text-neutral-400 mb-1">
-                  Allowlisted Action
+                  Assigned Action
                 </label>
                 <select
                   value={selectedTile.action_id ?? ""}

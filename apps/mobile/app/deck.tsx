@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
+  Animated,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -77,6 +79,7 @@ export default function DeckScreen() {
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const livePulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (prefs.keepAwake) {
@@ -116,6 +119,19 @@ export default function DeckScreen() {
       void setVolumeKeyPagingEnabled(false);
     };
   }, [prefs.volumeKeyPaging, stepPage]);
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(livePulse, {
+        toValue: 1,
+        duration: 1800,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [livePulse]);
 
   useEffect(() => {
     if (!prefs.autoNightClock) return;
@@ -238,7 +254,32 @@ export default function DeckScreen() {
           />
 
           <View style={[styles.liveBadge, { backgroundColor: `${statusColor}1F` }]}>
-            <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            <View style={styles.dotWrap}>
+              {isLive && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.dotRing,
+                    {
+                      borderColor: statusColor,
+                      opacity: livePulse.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.75, 0],
+                      }),
+                      transform: [
+                        {
+                          scale: livePulse.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.9, 2.2],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                />
+              )}
+              <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            </View>
             <Text style={[styles.liveBadgeText, { color: statusColor }]}>{statusLabel}</Text>
           </View>
 
@@ -493,6 +534,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 99,
+  },
+  dotWrap: {
+    width: 10,
+    height: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    position: "relative",
+  },
+  dotRing: {
+    position: "absolute",
+    width: 8,
+    height: 8,
+    borderRadius: 99,
+    borderWidth: 1.5,
   },
   dot: {
     width: 6,
