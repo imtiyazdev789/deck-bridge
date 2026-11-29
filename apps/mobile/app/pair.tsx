@@ -213,9 +213,9 @@ export default function PairScreen() {
           <Radio size={16} color={theme.success} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Nearby PCs (mDNS)</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Nearby PCs</Text>
           <Text style={[styles.muted, { color: theme.muted }]}>
-            Listening for _deckbridge._tcp.local. hosts
+            Searching your Wi-Fi network for DeckBridge
           </Text>
         </View>
       </View>
@@ -224,7 +224,7 @@ export default function PairScreen() {
         <View style={[styles.emptyWifiBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
           <BridgeMascot mood="scanning" size={56} showBubble />
           <Text style={[styles.muted, { color: theme.muted, textAlign: "center" }]}>
-            Scanning Wi-Fi for DeckBridge hosts. Keep PC & phone on the same network, or use Manual / USB ADB.
+            Scanning Wi-Fi for DeckBridge hosts. Keep PC & phone on the same network, or use Manual / USB Cable.
           </Text>
         </View>
       ) : (
@@ -275,10 +275,10 @@ export default function PairScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
-            Manual Wi-Fi or USB / ADB Tunnel
+            Manual IP or USB Connection
           </Text>
           <Text style={[styles.muted, { color: theme.muted }]}>
-            For USB ADB tunnel, run adb reverse tcp:8765 tcp:8765 first
+            Enter your PC IP address or use USB tunnel mode
           </Text>
         </View>
       </View>
@@ -376,7 +376,7 @@ export default function PairScreen() {
           }
         >
           <Cable size={16} color={theme.adbText} />
-          <Text style={[styles.adbText, { color: theme.adbText }]}>Pair USB / ADB</Text>
+          <Text style={[styles.adbText, { color: theme.adbText }]}>Pair USB Cable</Text>
         </Pressable>
       </View>
     </View>

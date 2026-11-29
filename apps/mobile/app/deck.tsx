@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
+  Animated,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -72,6 +74,9 @@ export default function DeckScreen() {
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const livePulse = useRef(new Animated.Value(0)).current;
+  const toastSlideY = useRef(new Animated.Value(-24)).current;
+  const toastOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (prefs.keepAwake) {
@@ -113,10 +118,38 @@ export default function DeckScreen() {
   }, [prefs.volumeKeyPaging, stepPage]);
 
   useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(livePulse, {
+        toValue: 1,
+        duration: 1800,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [livePulse]);
+
+  useEffect(() => {
     if (!toast) return;
+    toastSlideY.setValue(-20);
+    toastOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(toastSlideY, {
+        toValue: 0,
+        friction: 7,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(toastOpacity, {
+        toValue: 1,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+    ]).start();
     const t = setTimeout(() => showToast(null), 3500);
     return () => clearTimeout(t);
-  }, [toast, showToast]);
+  }, [toast, showToast, toastSlideY, toastOpacity]);
 
   useEffect(() => {
     if (!prefs.autoNightClock) return;
@@ -242,7 +275,32 @@ export default function DeckScreen() {
           />
 
           <View style={[styles.liveBadge, { backgroundColor: `${statusColor}1F` }]}>
-            <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            <View style={styles.dotWrap}>
+              {isLive && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.dotRing,
+                    {
+                      borderColor: statusColor,
+                      opacity: livePulse.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.75, 0],
+                      }),
+                      transform: [
+                        {
+                          scale: livePulse.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.9, 2.2],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                />
+              )}
+              <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            </View>
             <Text style={[styles.liveBadgeText, { color: statusColor }]}>{statusLabel}</Text>
           </View>
 
@@ -345,23 +403,33 @@ export default function DeckScreen() {
       </View>
 
       {toast && (
-        <Pressable
-          onPress={() => showToast(null)}
+        <Animated.View
           style={[
-            styles.toastBanner,
+            styles.toastWrap,
             {
-              backgroundColor: theme.cardElevated,
-              borderColor: toastBorderColor,
+              opacity: toastOpacity,
+              transform: [{ translateY: toastSlideY }],
             },
           ]}
         >
-          <View style={[styles.toastAccent, { backgroundColor: toastBorderColor }]} />
-          <View style={styles.toastTextWrap}>
-            <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
-            <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
-          </View>
-          <X size={14} color={theme.muted} />
-        </Pressable>
+          <Pressable
+            onPress={() => showToast(null)}
+            style={[
+              styles.toastBanner,
+              {
+                backgroundColor: theme.cardElevated,
+                borderColor: toastBorderColor,
+              },
+            ]}
+          >
+            <View style={[styles.toastAccent, { backgroundColor: toastBorderColor }]} />
+            <View style={styles.toastTextWrap}>
+              <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
+              <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
+            </View>
+            <X size={14} color={theme.muted} />
+          </Pressable>
+        </Animated.View>
       )}
 
       <View style={styles.pagerFrame} onLayout={handleGridLayout}>
@@ -506,6 +574,20 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 99,
   },
+  dotWrap: {
+    width: 10,
+    height: 10,
+    justifyContent: "center",
+    alignItems: "center",
+    position: "relative",
+  },
+  dotRing: {
+    position: "absolute",
+    width: 8,
+    height: 8,
+    borderRadius: 99,
+    borderWidth: 1.5,
+  },
   dot: {
     width: 6,
     height: 6,
@@ -564,11 +646,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  toastBanner: {
+  toastWrap: {
     position: "absolute",
     top: 52,
     alignSelf: "center",
     zIndex: 40,
+    maxWidth: "82%",
+  },
+  toastBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -576,7 +661,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingRight: 12,
     paddingVertical: 9,
-    maxWidth: "82%",
     overflow: "hidden",
   },
   toastAccent: {

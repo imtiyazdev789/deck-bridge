@@ -198,8 +198,8 @@ export default function MobileSettingsScreen() {
 
       <SettingToggleRow
         icon={<Cable size={15} color={theme.accent} />}
-        title="USB ADB Tunnel Mode"
-        subtitle="Route WebSocket via 127.0.0.1:8765 over ADB"
+        title="USB Cable Mode"
+        subtitle="Connect over USB cable instead of Wi-Fi"
         value={Boolean(creds?.useUsbAdb)}
         onValueChange={(v) => void toggleUsbMode(v)}
         theme={theme}
@@ -404,12 +404,12 @@ export default function MobileSettingsScreen() {
         <View style={[styles.sensorBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
           <View style={styles.sensorHeader}>
             <Sliders size={14} color={theme.accent} />
-            <Text style={[styles.sensorLabel, { color: theme.muted }]}>Thermal API</Text>
+            <Text style={[styles.sensorLabel, { color: theme.muted }]}>Thermal State</Text>
           </View>
           <Text style={[styles.sensorValSmall, { color: theme.text }]}>
             {(health.thermalStatus ?? "N/A").toUpperCase()}
           </Text>
-          <Text style={[styles.sensorSub, { color: theme.muted }]}>Android Power</Text>
+          <Text style={[styles.sensorSub, { color: theme.muted }]}>Device Power</Text>
         </View>
 
         <View style={[styles.sensorBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
@@ -451,7 +451,7 @@ export default function MobileSettingsScreen() {
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: theme.text }]}>Mobile Settings & Health</Text>
           <Text style={[styles.muted, { color: theme.muted }]}>
-            DeckBridge v2.0 Android Companion (`com.deckbridge.app`)
+            DeckBridge v2.0 Mobile Companion
           </Text>
         </View>
       </View>
