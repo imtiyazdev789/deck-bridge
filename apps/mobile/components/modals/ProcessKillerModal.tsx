@@ -16,6 +16,11 @@ export function ProcessKillerModal({ visible, onClose }: ProcessKillerModalProps
   const confirmKill = useDeckStore((s) => s.prefs.confirmProcessKill);
   const [armedPid, setArmedPid] = useState<number | null>(null);
 
+  const handleClose = () => {
+    setArmedPid(null);
+    onClose();
+  };
+
   const handleKill = async (pid: number) => {
     if (confirmKill && armedPid !== pid) {
       setArmedPid(pid);
@@ -30,16 +35,26 @@ export function ProcessKillerModal({ visible, onClose }: ProcessKillerModalProps
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={[styles.backdrop, { backgroundColor: theme.modalBackdrop }]}>
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={styles.header}>
             <View style={styles.titleRow}>
-              <Skull size={18} color="#EF4444" />
-              <Text style={[styles.title, { color: theme.text }]}>Top Processes</Text>
+              <View style={[styles.iconBox, { backgroundColor: theme.dangerBg }]}>
+                <Skull size={17} color={theme.danger} />
+              </View>
+              <View>
+                <Text style={[styles.title, { color: theme.text }]}>Top Processes</Text>
+                <Text style={[styles.subtitle, { color: theme.muted }]}>
+                  {confirmKill ? "Tap once to arm, twice to terminate" : "1-tap terminate active"}
+                </Text>
+              </View>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <X size={20} color={theme.muted} />
+            <Pressable
+              onPress={handleClose}
+              style={[styles.closeBtn, { backgroundColor: theme.pillBg }]}
+            >
+              <X size={18} color={theme.muted} />
             </Pressable>
           </View>
 
@@ -50,14 +65,20 @@ export function ProcessKillerModal({ visible, onClose }: ProcessKillerModalProps
               return (
                 <View
                   key={proc.pid}
-                  style={[styles.row, { borderBottomColor: theme.subtleBorder }]}
+                  style={[
+                    styles.row,
+                    {
+                      backgroundColor: isArmed ? theme.dangerBg : theme.surface,
+                      borderColor: isArmed ? theme.dangerBorder : theme.subtleBorder,
+                    },
+                  ]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.procName, { color: theme.text }]} numberOfLines={1}>
                       {proc.name}
                     </Text>
                     <Text style={[styles.procMeta, { color: theme.muted }]}>
-                      PID {proc.pid} • {proc.cpu_pct.toFixed(1)}% CPU • {proc.ram_mb} MB
+                      PID {proc.pid} · {proc.cpu_pct.toFixed(1)}% CPU · {proc.ram_mb} MB
                     </Text>
                   </View>
 
@@ -66,8 +87,10 @@ export function ProcessKillerModal({ visible, onClose }: ProcessKillerModalProps
                     onPress={() => void handleKill(proc.pid)}
                     style={[
                       styles.killBtn,
-                      { backgroundColor: theme.dangerBg, borderColor: theme.dangerBorder },
-                      isArmed && styles.killBtnArmed,
+                      {
+                        backgroundColor: isArmed ? theme.danger : theme.dangerBg,
+                        borderColor: theme.dangerBorder,
+                      },
                       protectedPid && styles.killBtnDisabled,
                     ]}
                   >
@@ -99,9 +122,9 @@ const styles = StyleSheet.create({
   },
   card: {
     width: "100%",
-    maxWidth: 480,
-    maxHeight: "85%",
-    borderRadius: 18,
+    maxWidth: 500,
+    maxHeight: "86%",
+    borderRadius: 20,
     borderWidth: 1,
     padding: 16,
   },
@@ -111,27 +134,40 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 12,
   },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  title: { fontSize: 16, fontWeight: "700" },
-  closeBtn: { padding: 4 },
-  list: { gap: 8 },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  title: { fontSize: 16, fontWeight: "800" },
+  subtitle: { fontSize: 11, marginTop: 1 },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  list: { flexGrow: 0 },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: 1,
+    padding: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
+    gap: 10,
   },
-  procName: { fontSize: 14, fontWeight: "600" },
-  procMeta: { fontSize: 12, marginTop: 2 },
+  procName: { fontSize: 13.5, fontWeight: "700" },
+  procMeta: { fontSize: 11.5, marginTop: 2, fontVariant: ["tabular-nums"] },
   killBtn: {
-    borderRadius: 8,
+    borderRadius: 9,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 8,
-  },
-  killBtnArmed: {
-    backgroundColor: "#DC2626",
-    borderColor: "#EF4444",
   },
   killBtnDisabled: {
     opacity: 0.35,

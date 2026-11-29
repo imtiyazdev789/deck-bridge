@@ -43,14 +43,13 @@ impl PlatformAdapter for LinuxAdapter {
             format!("{abs}%-")
         };
         if run_cmd("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &op]).is_ok() {
-            if let Ok(out) = run_cmd("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]) {
-                if let Some(val) = out
+            if let Ok(out) = run_cmd("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])
+                && let Some(val) = out
                     .split_whitespace()
                     .nth(1)
                     .and_then(|s| s.parse::<f32>().ok())
-                {
-                    return Ok((val * 100.0).round().clamp(0.0, 100.0) as u8);
-                }
+            {
+                return Ok((val * 100.0).round().clamp(0.0, 100.0) as u8);
             }
             return Ok(50);
         }

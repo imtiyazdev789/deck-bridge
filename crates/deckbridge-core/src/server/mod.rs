@@ -551,12 +551,50 @@ async fn handle_client_message(
         } => {
             let outcome = state.actions.execute(&action_id, params).await;
             let resp = match outcome {
-                Ok(res) => ServerMessage::ActionResult {
-                    request_id,
-                    ok: true,
-                    error: None,
-                    haptic: Some(res.haptic),
-                },
+                Ok(res) => {
+                    if res.toggle_state.is_some() || res.exit_code.is_some() {
+                        let matching_tiles: Vec<String> = {
+                            let layout = state.layout.read().await;
+                            layout
+                                .pages
+                                .iter()
+                                .flat_map(|p| p.tiles.iter())
+                                .filter(|t| {
+                                    t.action_id.as_deref() == Some(action_id.as_str())
+                                        || (action_id == "system.mute"
+                                            && matches!(
+                                                t.widget,
+                                                deckbridge_protocol::WidgetKind::VolumeSlider
+                                            ))
+                                })
+                                .map(|t| t.id.clone())
+                                .collect()
+                        };
+                        for tile_id in matching_tiles {
+                            let tile_state = TileState {
+                                tile_id: tile_id.clone(),
+                                active: res.toggle_state,
+                                badge_text: Some(res.message.clone()),
+                                exit_code: res.exit_code,
+                            };
+                            state
+                                .tile_states
+                                .write()
+                                .await
+                                .insert(tile_id, tile_state.clone());
+                            state
+                                .hub
+                                .broadcast(ServerMessage::TileStateUpdated { state: tile_state })
+                                .await;
+                        }
+                    }
+                    ServerMessage::ActionResult {
+                        request_id,
+                        ok: true,
+                        error: None,
+                        haptic: Some(res.haptic),
+                    }
+                }
                 Err(err) => {
                     warn!("action '{action_id}' failed: {err}");
                     ServerMessage::ActionResult {

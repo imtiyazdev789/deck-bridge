@@ -1,10 +1,30 @@
-import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useKeepAwake } from "expo-keep-awake";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { LightSensor } from "expo-sensors";
 import { useRouter } from "expo-router";
-import { Moon, Settings } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  Battery,
+  BatteryCharging,
+  Cable,
+  Layers,
+  Moon,
+  RefreshCw,
+  Settings,
+  Wifi,
+  X,
+} from "lucide-react-native";
 import {
   addVolumePageListener,
   setVolumeKeyPagingEnabled,
@@ -14,14 +34,19 @@ import {
   useDeckStore,
   useHealthStore,
 } from "../store/useDeckStore";
+import { deckClient } from "../services/deckClient";
 import { TileRenderer } from "../components/widgets/TileRenderer";
 import { ProcessKillerModal } from "../components/modals/ProcessKillerModal";
 import { useAppTheme } from "../hooks/useAppTheme";
 
+const GRID_GAP = 10;
+const KEEP_AWAKE_TAG = "deck-screen";
+
 export default function DeckScreen() {
-  useKeepAwake();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const theme = useAppTheme();
+
   const layout = useDeckStore((s) => s.layout);
   const activePage = useDeckStore((s) => s.activePage);
   const setActivePage = useDeckStore((s) => s.setActivePage);
@@ -33,7 +58,23 @@ export default function DeckScreen() {
   const status = useConnectionStore((s) => s.status);
   const rttMs = useConnectionStore((s) => s.rttMs);
   const creds = useConnectionStore((s) => s.credentials);
+  const batteryPct = useHealthStore((s) => s.batteryPct);
+  const isCharging = useHealthStore((s) => s.isCharging);
+
   const [procModalOpen, setProcModalOpen] = useState(false);
+  const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
+  const pagerRef = useRef<ScrollView | null>(null);
+
+  useEffect(() => {
+    if (prefs.keepAwake) {
+      void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    } else {
+      void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
+    }
+    return () => {
+      void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
+    };
+  }, [prefs.keepAwake]);
 
   useEffect(() => {
     const orientation = layout?.orientation ?? "landscape";
@@ -87,112 +128,276 @@ export default function DeckScreen() {
     return () => sub.remove();
   }, [prefs.autoNightClock, prefs.nightClockLuxThreshold, router]);
 
-  const page = layout?.pages[activePage] ?? layout?.pages[0];
+  useEffect(() => {
+    if (gridSize.width <= 0 || !pagerRef.current) return;
+    pagerRef.current.scrollTo({
+      x: activePage * gridSize.width,
+      animated: true,
+    });
+  }, [activePage, gridSize.width]);
+
+  const handleGridLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setGridSize((prev) =>
+      Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+        ? prev
+        : { width, height },
+    );
+  }, []);
+
+  const handlePagerMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (gridSize.width <= 0) return;
+      const nextIdx = Math.round(e.nativeEvent.contentOffset.x / gridSize.width);
+      const maxIdx = Math.max(0, (layout?.pages.length ?? 1) - 1);
+      const clamped = Math.max(0, Math.min(maxIdx, nextIdx));
+      if (clamped !== activePage) {
+        setActivePage(clamped);
+      }
+    },
+    [gridSize.width, layout?.pages.length, activePage, setActivePage],
+  );
+
   const cols = layout?.columns ?? 4;
   const rows = layout?.rows ?? 2;
+  const pages = layout?.pages ?? [];
 
-  const statusColor =
-    status === "connected"
-      ? "#22C55E"
-      : status === "connecting" || status === "authenticating" || status === "disconnected"
-        ? "#F59E0B"
-        : "#EF4444";
+  const cellWidth =
+    gridSize.width > 0 ? Math.max(0, (gridSize.width - GRID_GAP * (cols - 1)) / cols) : 0;
+  const cellHeight =
+    gridSize.height > 0 ? Math.max(0, (gridSize.height - GRID_GAP * (rows - 1)) / rows) : 0;
+
+  const isLive = status === "connected";
+  const statusColor = isLive
+    ? theme.success
+    : status === "connecting" || status === "authenticating" || status === "disconnected"
+      ? theme.warning
+      : theme.danger;
+
+  const statusLabel = isLive
+    ? "LIVE"
+    : status === "connecting" || status === "authenticating"
+      ? "SYNC"
+      : "CACHED";
+
+  const toastBorderColor =
+    toast?.level === "error"
+      ? theme.danger
+      : toast?.level === "warning"
+        ? theme.warning
+        : toast?.level === "success"
+          ? theme.success
+          : theme.accent;
 
   return (
-    <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      <View style={styles.topBar}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: theme.bg,
+          paddingLeft: Math.max(12, insets.left),
+          paddingRight: Math.max(12, insets.right),
+          paddingTop: Math.max(8, insets.top),
+          paddingBottom: Math.max(8, insets.bottom),
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.hudBar,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+      >
         <View style={styles.statusCluster}>
-          <View style={[styles.dot, { backgroundColor: statusColor }]} />
-          <Text style={[styles.hostLabel, { color: theme.muted }]}>
-            {creds?.hostName ?? "DeckBridge"} • {creds?.useUsbAdb ? "USB" : "Wi-Fi"}
-            {rttMs !== null ? ` • ${rttMs}ms` : ""}
+          <View style={[styles.liveBadge, { backgroundColor: `${statusColor}1F` }]}>
+            <View style={[styles.dot, { backgroundColor: statusColor }]} />
+            <Text style={[styles.liveBadgeText, { color: statusColor }]}>{statusLabel}</Text>
+          </View>
+
+          <Text style={[styles.hostLabel, { color: theme.text }]} numberOfLines={1}>
+            {creds?.hostName ?? "DeckBridge"}
           </Text>
-          {status !== "connected" && (
-            <Text style={styles.reconnectingBadge}>Reconnecting (Cached)</Text>
-          )}
+
+          <View style={[styles.metaChip, { backgroundColor: theme.pillBg }]}>
+            {creds?.useUsbAdb ? (
+              <Cable size={11} color={theme.accent} />
+            ) : (
+              <Wifi size={11} color={theme.accent} />
+            )}
+            <Text style={[styles.metaChipText, { color: theme.textSecondary }]}>
+              {creds?.useUsbAdb ? "USB" : "Wi-Fi"}
+              {rttMs !== null ? ` · ${rttMs}ms` : ""}
+            </Text>
+          </View>
+
+          <View style={[styles.metaChip, { backgroundColor: theme.pillBg }]}>
+            {isCharging ? (
+              <BatteryCharging size={11} color={theme.success} />
+            ) : (
+              <Battery size={11} color={batteryPct <= 20 ? theme.warning : theme.muted} />
+            )}
+            <Text style={[styles.metaChipText, { color: theme.textSecondary }]}>{batteryPct}%</Text>
+          </View>
         </View>
 
-        <View style={styles.pagesCluster}>
-          {layout?.pages.map((p, idx) => (
-            <Pressable
-              key={p.id}
-              onPress={() => setActivePage(idx)}
-              style={[
-                styles.pagePill,
-                { backgroundColor: idx === activePage ? "#0284C7" : theme.pillBg },
-              ]}
-            >
-              <Text
+        <View style={[styles.pagesCluster, { backgroundColor: theme.card, borderColor: theme.subtleBorder }]}>
+          {pages.map((p, idx) => {
+            const active = idx === activePage;
+            return (
+              <Pressable
+                key={p.id}
+                onPress={() => setActivePage(idx)}
                 style={[
-                  styles.pageText,
-                  { color: idx === activePage ? "#FFFFFF" : theme.muted },
+                  styles.pagePill,
+                  {
+                    backgroundColor: active ? theme.accentStrong : "transparent",
+                  },
                 ]}
               >
-                {p.name}
-              </Text>
-            </Pressable>
-          ))}
+                <Text
+                  style={[
+                    styles.pageText,
+                    { color: active ? "#FFFFFF" : theme.muted },
+                  ]}
+                >
+                  {p.name}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <View style={styles.actionsCluster}>
+          {!isLive && creds && (
+            <Pressable
+              onPress={() => deckClient.connectWithCredentials(creds)}
+              style={[styles.iconBtn, { backgroundColor: theme.warningBg, borderColor: theme.warningBorder }]}
+            >
+              <RefreshCw size={15} color={theme.warning} />
+            </Pressable>
+          )}
           <Pressable
             onPress={() => router.push("/night-clock")}
-            style={[styles.iconBtn, { backgroundColor: theme.pillBg }]}
+            style={[styles.iconBtn, { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder }]}
           >
-            <Moon size={16} color={theme.textSecondary} />
+            <Moon size={15} color={theme.textSecondary} />
           </Pressable>
           <Pressable
             onPress={() => router.push("/settings")}
-            style={[styles.iconBtn, { backgroundColor: theme.pillBg }]}
+            style={[styles.iconBtn, { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder }]}
           >
-            <Settings size={16} color={theme.textSecondary} />
+            <Settings size={15} color={theme.textSecondary} />
           </Pressable>
         </View>
       </View>
 
       {toast && (
-        <View style={[styles.toastBanner, { backgroundColor: theme.card }]}>
-          <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
-          <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
-        </View>
+        <Pressable
+          onPress={() => showToast(null)}
+          style={[
+            styles.toastBanner,
+            {
+              backgroundColor: theme.cardElevated,
+              borderColor: toastBorderColor,
+            },
+          ]}
+        >
+          <View style={[styles.toastAccent, { backgroundColor: toastBorderColor }]} />
+          <View style={styles.toastTextWrap}>
+            <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
+            <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
+          </View>
+          <X size={14} color={theme.muted} />
+        </Pressable>
       )}
 
-      <View style={styles.gridContainer}>
-        {Array.from({ length: rows }).map((_, rIdx) => (
-          <View key={`row-${rIdx}`} style={styles.gridRow}>
-            {Array.from({ length: cols }).map((__, cIdx) => {
-              const tile = page?.tiles.find(
-                (t) =>
-                  cIdx >= t.col &&
-                  cIdx < t.col + t.col_span &&
-                  rIdx >= t.row &&
-                  rIdx < t.row + t.row_span,
-              );
-              if (!tile) {
-                return (
-                  <View
-                    key={`empty-${rIdx}-${cIdx}`}
-                    style={[
-                      styles.emptySlot,
-                      { backgroundColor: theme.emptyTile, borderColor: theme.subtleBorder },
-                    ]}
-                  />
-                );
-              }
-              if (tile.col !== cIdx || tile.row !== rIdx) {
-                return null;
-              }
-              return (
-                <View key={tile.id} style={{ flex: tile.col_span }}>
-                  <TileRenderer
-                    tile={tile}
-                    onOpenProcessKiller={() => setProcModalOpen(true)}
-                  />
-                </View>
-              );
-            })}
+      <View style={styles.pagerFrame} onLayout={handleGridLayout}>
+        {pages.length === 0 ? (
+          <View style={[styles.emptyState, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <Layers size={28} color={theme.accent} />
+            <Text style={[styles.emptyTitle, { color: theme.text }]}>
+              Waiting for Desktop Deck Layout
+            </Text>
+            <Text style={[styles.emptySub, { color: theme.muted }]}>
+              Connect to DeckBridge Desktop to sync your tiles or publish a layout from Deck Studio.
+            </Text>
           </View>
-        ))}
+        ) : (
+          gridSize.width > 0 &&
+          gridSize.height > 0 && (
+            <ScrollView
+              ref={pagerRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={handlePagerMomentumEnd}
+              scrollEventThrottle={16}
+            >
+              {pages.map((pg) => (
+                <View
+                  key={pg.id}
+                  style={{ width: gridSize.width, height: gridSize.height, position: "relative" }}
+                >
+                  {Array.from({ length: rows }).map((_, rIdx) =>
+                    Array.from({ length: cols }).map((__, cIdx) => {
+                      const occupied = pg.tiles.some(
+                        (t) =>
+                          cIdx >= t.col &&
+                          cIdx < t.col + t.col_span &&
+                          rIdx >= t.row &&
+                          rIdx < t.row + t.row_span,
+                      );
+                      if (occupied) return null;
+                      return (
+                        <View
+                          key={`slot-${pg.id}-${rIdx}-${cIdx}`}
+                          style={[
+                            styles.emptySlot,
+                            {
+                              left: cIdx * (cellWidth + GRID_GAP),
+                              top: rIdx * (cellHeight + GRID_GAP),
+                              width: cellWidth,
+                              height: cellHeight,
+                              backgroundColor: theme.emptyTile,
+                              borderColor: theme.subtleBorder,
+                            },
+                          ]}
+                        />
+                      );
+                    }),
+                  )}
+
+                  {pg.tiles.map((tile) => {
+                    const colSpan = Math.max(1, Math.min(cols - tile.col, tile.col_span));
+                    const rowSpan = Math.max(1, Math.min(rows - tile.row, tile.row_span));
+                    const w = colSpan * cellWidth + (colSpan - 1) * GRID_GAP;
+                    const h = rowSpan * cellHeight + (rowSpan - 1) * GRID_GAP;
+                    const x = tile.col * (cellWidth + GRID_GAP);
+                    const y = tile.row * (cellHeight + GRID_GAP);
+
+                    return (
+                      <View
+                        key={tile.id}
+                        style={{
+                          position: "absolute",
+                          left: x,
+                          top: y,
+                          width: w,
+                          height: h,
+                        }}
+                      >
+                        <TileRenderer
+                          tile={tile}
+                          onOpenProcessKiller={() => setProcModalOpen(true)}
+                        />
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+          )
+        )}
       </View>
 
       <ProcessKillerModal
@@ -204,54 +409,148 @@ export default function DeckScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, paddingHorizontal: 10, paddingVertical: 8 },
-  topBar: {
+  root: {
+    flex: 1,
+    gap: 8,
+  },
+  hudBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  statusCluster: { flexDirection: "row", alignItems: "center", gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 99 },
-  hostLabel: { fontSize: 11, fontWeight: "600" },
-  reconnectingBadge: {
-    color: "#FBBF24",
-    fontSize: 10,
-    backgroundColor: "#271A03",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  pagesCluster: { flexDirection: "row", gap: 6 },
-  pagePill: {
+    borderRadius: 14,
+    borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 6,
+    gap: 8,
+  },
+  statusCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    flexShrink: 1,
+  },
+  liveBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 99,
+  },
+  liveBadgeText: {
+    fontSize: 9.5,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+  hostLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    maxWidth: 130,
+  },
+  metaChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
     borderRadius: 8,
   },
-  pageText: { fontSize: 11, fontWeight: "600" },
-  actionsCluster: { flexDirection: "row", gap: 8 },
+  metaChipText: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  pagesCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 3,
+  },
+  pagePill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  pageText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  actionsCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   iconBtn: {
-    padding: 6,
-    borderRadius: 8,
+    width: 32,
+    height: 30,
+    borderRadius: 9,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
   },
   toastBanner: {
     position: "absolute",
-    top: 40,
+    top: 52,
     alignSelf: "center",
-    zIndex: 30,
+    zIndex: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     borderWidth: 1,
-    borderColor: "#38BDF8",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  toastTitle: { fontSize: 12, fontWeight: "700" },
-  toastBody: { fontSize: 11 },
-  gridContainer: { flex: 1, gap: 8 },
-  gridRow: { flex: 1, flexDirection: "row", gap: 8 },
-  emptySlot: {
-    flex: 1,
     borderRadius: 14,
+    paddingRight: 12,
+    paddingVertical: 9,
+    maxWidth: "82%",
+    overflow: "hidden",
+  },
+  toastAccent: {
+    width: 4,
+    alignSelf: "stretch",
+  },
+  toastTextWrap: {
+    flexShrink: 1,
+    paddingLeft: 2,
+  },
+  toastTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  toastBody: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  pagerFrame: {
+    flex: 1,
+  },
+  emptySlot: {
+    position: "absolute",
+    borderRadius: 16,
     borderWidth: 1,
+    borderStyle: "dashed",
+  },
+  emptyState: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  emptySub: {
+    fontSize: 12.5,
+    textAlign: "center",
+    maxWidth: 360,
   },
 });

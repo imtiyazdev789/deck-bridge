@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -8,10 +9,20 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRouter } from "expo-router";
-import { Cable, QrCode, Wifi } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  AlertCircle,
+  Cable,
+  CheckCircle2,
+  QrCode,
+  Radio,
+  SlidersHorizontal,
+  Wifi,
+} from "lucide-react-native";
 import {
   assertSafeLanTarget,
   type PairRequest,
@@ -27,13 +38,19 @@ import { saveCredentials } from "../storage/auth";
 import { deckClient } from "../services/deckClient";
 import { useAppTheme } from "../hooks/useAppTheme";
 
+type PairTab = "qr" | "wifi" | "manual";
+
 function randomDeviceId(): string {
   return `android-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export default function PairScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const theme = useAppTheme();
+
+  const [tab, setTab] = useState<PairTab>("qr");
   const [permission, requestPermission] = useCameraPermissions();
   const [discovered, setDiscovered] = useState<DiscoveredHostEvent[]>([]);
   const [hostIp, setHostIp] = useState("");
@@ -45,6 +62,8 @@ export default function PairScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scanLock = useRef(false);
+
+  const isWide = width >= 680;
 
   useEffect(() => {
     const sub = addHostDiscoveredListener((host) => {
@@ -139,14 +158,255 @@ export default function PairScreen() {
     }
   };
 
+  const renderQrCard = () => (
+    <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={styles.cardHeader}>
+        <View style={[styles.badgeIcon, { backgroundColor: theme.accentSoft }]}>
+          <QrCode size={16} color={theme.accent} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Scan Pairing QR</Text>
+          <Text style={[styles.muted, { color: theme.muted }]}>
+            Open DeckBridge Desktop → Pair New Phone
+          </Text>
+        </View>
+      </View>
+
+      {!permission?.granted ? (
+        <View style={[styles.permBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
+          <QrCode size={32} color={theme.accent} />
+          <Text style={[styles.permText, { color: theme.textSecondary }]}>
+            Camera access is required to scan the pairing QR code on your PC monitor.
+          </Text>
+          <Pressable
+            style={[styles.primaryBtn, { backgroundColor: theme.accentStrong }]}
+            onPress={() => void requestPermission()}
+          >
+            <Text style={styles.btnText}>Enable Camera Scanner</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={[styles.cameraBox, isWide && { height: 250 }]}>
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+            onBarcodeScanned={(res) => handleBarcode(res.data)}
+          />
+          <View style={styles.reticleOverlay} pointerEvents="none">
+            <View style={[styles.reticleFrame, { borderColor: `${theme.accent}88` }]} />
+            <View style={styles.scanTipPill}>
+              <Text style={styles.scanTipText}>
+                {busy ? "Pairing..." : "Align desktop QR inside frame"}
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+
+  const renderWifiCard = () => (
+    <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={styles.cardHeader}>
+        <View style={[styles.badgeIcon, { backgroundColor: theme.successBg }]}>
+          <Radio size={16} color={theme.success} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Nearby PCs (mDNS)</Text>
+          <Text style={[styles.muted, { color: theme.muted }]}>
+            Listening for _deckbridge._tcp.local. hosts
+          </Text>
+        </View>
+      </View>
+
+      {discovered.length === 0 ? (
+        <View style={[styles.emptyWifiBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
+          <ActivityIndicator size="small" color={theme.accent} />
+          <Text style={[styles.muted, { color: theme.muted, textAlign: "center" }]}>
+            No hosts discovered yet. Make sure both phone and PC are on the same Wi-Fi, or use Manual / USB ADB.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.hostList}>
+          {discovered.map((item) => {
+            const selected = hostIp === item.hostIp && port === String(item.port);
+            return (
+              <Pressable
+                key={`${item.hostIp}:${item.port}`}
+                style={[
+                  styles.hostRow,
+                  {
+                    backgroundColor: selected ? theme.accentSoft : theme.surface,
+                    borderColor: selected ? theme.accent : theme.subtleBorder,
+                  },
+                ]}
+                onPress={() => {
+                  setHostIp(item.hostIp);
+                  setPort(String(item.port));
+                  if (!isWide) setTab("manual");
+                }}
+              >
+                <Wifi size={17} color={theme.success} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.hostName, { color: theme.text }]}>{item.hostName}</Text>
+                  <Text style={[styles.muted, { color: theme.muted }]}>
+                    {item.hostIp}:{item.port} {item.fp ? `· ${item.fp.slice(0, 8)}` : ""}
+                  </Text>
+                </View>
+                {selected ? (
+                  <CheckCircle2 size={18} color={theme.accent} />
+                ) : (
+                  <Text style={[styles.selectText, { color: theme.accent }]}>Use Host</Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+
+  const renderManualCard = () => (
+    <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      <View style={styles.cardHeader}>
+        <View style={[styles.badgeIcon, { backgroundColor: theme.accentSoft }]}>
+          <SlidersHorizontal size={16} color={theme.accent} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Manual Wi-Fi or USB / ADB Tunnel
+          </Text>
+          <Text style={[styles.muted, { color: theme.muted }]}>
+            For USB ADB tunnel, run adb reverse tcp:8765 tcp:8765 first
+          </Text>
+        </View>
+      </View>
+
+      <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Device Name</Text>
+      <TextInput
+        style={[
+          styles.input,
+          { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
+        ]}
+        placeholder="e.g. OnePlus Desk Deck"
+        placeholderTextColor={theme.muted}
+        value={deviceName}
+        onChangeText={setDeviceName}
+      />
+
+      <View style={styles.rowInputs}>
+        <View style={{ flex: 2, gap: 6 }}>
+          <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>PC LAN IP</Text>
+          <TextInput
+            style={[
+              styles.input,
+              { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
+            ]}
+            placeholder="192.168.0.x"
+            placeholderTextColor={theme.muted}
+            value={hostIp}
+            onChangeText={setHostIp}
+            autoCapitalize="none"
+          />
+        </View>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Port</Text>
+          <TextInput
+            style={[
+              styles.input,
+              { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
+            ]}
+            placeholder="8765"
+            placeholderTextColor={theme.muted}
+            value={port}
+            onChangeText={setPort}
+            keyboardType="number-pad"
+          />
+        </View>
+      </View>
+
+      <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>6-Digit Pairing PIN</Text>
+      <TextInput
+        style={[
+          styles.pinInput,
+          { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
+        ]}
+        placeholder="• • • • • •"
+        placeholderTextColor={theme.muted}
+        value={pin}
+        onChangeText={setPin}
+        keyboardType="number-pad"
+        maxLength={6}
+      />
+
+      <View style={styles.btnRow}>
+        <Pressable
+          disabled={busy || !hostIp || pin.length !== 6}
+          style={[
+            styles.primaryBtn,
+            {
+              flex: 1,
+              backgroundColor: theme.accentStrong,
+              opacity: busy || !hostIp || pin.length !== 6 ? 0.45 : 1,
+            },
+          ]}
+          onPress={() => void performPairing(hostIp, Number(port) || 8765, pin, undefined, false)}
+        >
+          {busy ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.btnText}>Pair Wi-Fi</Text>
+          )}
+        </Pressable>
+
+        <Pressable
+          disabled={busy || pin.length !== 6}
+          style={[
+            styles.adbBtn,
+            {
+              flex: 1,
+              backgroundColor: theme.adbBg,
+              borderColor: theme.adbBorder,
+              opacity: busy || pin.length !== 6 ? 0.45 : 1,
+            },
+          ]}
+          onPress={() =>
+            void performPairing("127.0.0.1", Number(port) || 8765, pin, undefined, true)
+          }
+        >
+          <Cable size={16} color={theme.adbText} />
+          <Text style={[styles.adbText, { color: theme.adbText }]}>Pair USB / ADB</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: theme.bg }]}
-      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(18, insets.top + 8),
+          paddingBottom: Math.max(24, insets.bottom + 12),
+          paddingLeft: Math.max(18, insets.left),
+          paddingRight: Math.max(18, insets.right),
+        },
+      ]}
     >
-      <View style={styles.titleRow}>
-        <QrCode size={22} color="#0284C7" />
-        <Text style={[styles.title, { color: theme.text }]}>Pair with DeckBridge Desktop</Text>
+      <View style={styles.heroRow}>
+        <View style={styles.brandCluster}>
+          <View style={[styles.logoFrame, { borderColor: `${theme.accent}44` }]}>
+            <Image source={require("../assets/icon.png")} style={styles.logo} />
+          </View>
+          <View>
+            <Text style={[styles.title, { color: theme.text }]}>Pair DeckBridge</Text>
+            <Text style={[styles.subtitle, { color: theme.muted }]}>
+              Connect this device to DeckBridge Desktop v2.0
+            </Text>
+          </View>
+        </View>
       </View>
 
       {error && (
@@ -156,205 +416,240 @@ export default function PairScreen() {
             { backgroundColor: theme.dangerBg, borderColor: theme.dangerBorder },
           ]}
         >
+          <AlertCircle size={17} color={theme.dangerText} />
           <Text style={[styles.errorText, { color: theme.dangerText }]}>{error}</Text>
         </View>
       )}
 
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>1. Scan Pairing QR</Text>
-        {!permission?.granted ? (
-          <Pressable style={styles.primaryBtn} onPress={() => void requestPermission()}>
-            <Text style={styles.btnText}>Grant Camera Permission</Text>
-          </Pressable>
-        ) : (
-          <View style={styles.cameraBox}>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={(res) => handleBarcode(res.data)}
-            />
-          </View>
-        )}
-      </View>
-
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-          2. Discovered on Wi-Fi (mDNS)
-        </Text>
-        {discovered.length === 0 ? (
-          <Text style={[styles.muted, { color: theme.muted }]}>
-            Scanning for _deckbridge._tcp.local. servers...
-          </Text>
-        ) : (
-          discovered.map((item) => (
-            <Pressable
-              key={`${item.hostIp}:${item.port}`}
-              style={[styles.hostRow, { backgroundColor: theme.pillBg }]}
-              onPress={() => {
-                setHostIp(item.hostIp);
-                setPort(String(item.port));
-              }}
-            >
-              <Wifi size={16} color="#22C55E" />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.hostName, { color: theme.text }]}>{item.hostName}</Text>
-                <Text style={[styles.muted, { color: theme.muted }]}>
-                  {item.hostIp}:{item.port}
+      {!isWide && (
+        <View style={[styles.tabBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          {[
+            { id: "qr" as const, label: "QR Scan" },
+            { id: "wifi" as const, label: `Wi-Fi (${discovered.length})` },
+            { id: "manual" as const, label: "Manual / USB" },
+          ].map((item) => {
+            const active = tab === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => setTab(item.id)}
+                style={[
+                  styles.tabChip,
+                  { backgroundColor: active ? theme.accentStrong : "transparent" },
+                ]}
+              >
+                <Text style={[styles.tabText, { color: active ? "#FFFFFF" : theme.muted }]}>
+                  {item.label}
                 </Text>
-              </View>
-              <Text style={styles.selectText}>Select</Text>
-            </Pressable>
-          ))
-        )}
-      </View>
-
-      <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-          3. Manual / USB ADB Pairing
-        </Text>
-        <TextInput
-          style={[
-            styles.input,
-            { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
-          ]}
-          placeholder="Device Name (e.g. Pixel 5 Desk)"
-          placeholderTextColor={theme.muted}
-          value={deviceName}
-          onChangeText={setDeviceName}
-        />
-        <View style={styles.rowInputs}>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                flex: 2,
-                backgroundColor: theme.inputBg,
-                borderColor: theme.border,
-                color: theme.text,
-              },
-            ]}
-            placeholder="PC LAN IP or 127.0.0.1"
-            placeholderTextColor={theme.muted}
-            value={hostIp}
-            onChangeText={setHostIp}
-            autoCapitalize="none"
-          />
-          <TextInput
-            style={[
-              styles.input,
-              {
-                flex: 1,
-                backgroundColor: theme.inputBg,
-                borderColor: theme.border,
-                color: theme.text,
-              },
-            ]}
-            placeholder="Port"
-            placeholderTextColor={theme.muted}
-            value={port}
-            onChangeText={setPort}
-            keyboardType="number-pad"
-          />
+              </Pressable>
+            );
+          })}
         </View>
-        <TextInput
-          style={[
-            styles.input,
-            { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text },
-          ]}
-          placeholder="6-Digit PIN"
-          placeholderTextColor={theme.muted}
-          value={pin}
-          onChangeText={setPin}
-          keyboardType="number-pad"
-          maxLength={6}
-        />
+      )}
 
-        <View style={styles.btnRow}>
-          <Pressable
-            disabled={busy || !hostIp || pin.length !== 6}
-            style={[styles.primaryBtn, { flex: 1 }]}
-            onPress={() => void performPairing(hostIp, Number(port) || 8765, pin, undefined, false)}
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.btnText}>Pair Wi-Fi</Text>
-            )}
-          </Pressable>
-
-          <Pressable
-            disabled={busy || pin.length !== 6}
-            style={[
-              styles.adbBtn,
-              { flex: 1, backgroundColor: theme.adbBg, borderColor: theme.adbBorder },
-            ]}
-            onPress={() =>
-              void performPairing("127.0.0.1", Number(port) || 8765, pin, undefined, true)
-            }
-          >
-            <Cable size={16} color={theme.adbText} />
-            <Text style={[styles.adbText, { color: theme.adbText }]}>Pair USB ADB</Text>
-          </Pressable>
+      {isWide ? (
+        <View style={styles.wideColumns}>
+          <View style={styles.wideCol}>
+            {renderQrCard()}
+            {renderWifiCard()}
+          </View>
+          <View style={styles.wideCol}>{renderManualCard()}</View>
         </View>
-      </View>
+      ) : (
+        <>
+          {tab === "qr" && renderQrCard()}
+          {tab === "wifi" && renderWifiCard()}
+          {tab === "manual" && renderManualCard()}
+        </>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  content: { padding: 18, gap: 14 },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 },
-  title: { fontSize: 20, fontWeight: "700" },
-  card: {
-    borderRadius: 16,
+  content: { gap: 14 },
+  heroRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  brandCluster: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  logoFrame: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     borderWidth: 1,
-    padding: 14,
+    overflow: "hidden",
+    backgroundColor: "#0C101B",
+  },
+  logo: {
+    width: 44,
+    height: 44,
+  },
+  title: { fontSize: 20, fontWeight: "800" },
+  subtitle: { fontSize: 12, marginTop: 1 },
+  tabBar: {
+    flexDirection: "row",
+    padding: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 4,
+  },
+  tabChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: "center",
+  },
+  tabText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  wideColumns: {
+    flexDirection: "row",
+    gap: 14,
+    alignItems: "flex-start",
+  },
+  wideCol: {
+    flex: 1,
+    gap: 14,
+  },
+  card: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 15,
+    gap: 12,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
   },
-  sectionTitle: { fontSize: 14, fontWeight: "600" },
-  cameraBox: { height: 220, borderRadius: 12, overflow: "hidden", backgroundColor: "#171717" },
+  badgeIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sectionTitle: { fontSize: 14.5, fontWeight: "700" },
+  permBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 20,
+    alignItems: "center",
+    gap: 12,
+  },
+  permText: {
+    fontSize: 12.5,
+    textAlign: "center",
+  },
+  cameraBox: {
+    height: 235,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: "#090D15",
+  },
+  reticleOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+  },
+  reticleFrame: {
+    width: 154,
+    height: 154,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderStyle: "dashed",
+  },
+  scanTipPill: {
+    backgroundColor: "rgba(0,0,0,0.68)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  scanTipText: {
+    color: "#E2E8F0",
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  emptyWifiBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 16,
+    alignItems: "center",
+    gap: 8,
+  },
+  hostList: {
+    gap: 8,
+  },
   hostRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    padding: 10,
-    borderRadius: 10,
+    padding: 11,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  hostName: { fontSize: 14, fontWeight: "600" },
-  selectText: { color: "#0284C7", fontSize: 12, fontWeight: "600" },
-  muted: { fontSize: 12 },
+  hostName: { fontSize: 14, fontWeight: "700" },
+  selectText: { fontSize: 12, fontWeight: "700" },
+  muted: { fontSize: 11.5 },
+  fieldLabel: {
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
   rowInputs: { flexDirection: "row", gap: 8 },
   input: {
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
   },
+  pinInput: {
+    borderRadius: 11,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 19,
+    fontWeight: "800",
+    fontFamily: "monospace",
+    letterSpacing: 6,
+    textAlign: "center",
+  },
   btnRow: { flexDirection: "row", gap: 10, marginTop: 4 },
   primaryBtn: {
-    borderRadius: 10,
-    backgroundColor: "#0284C7",
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
   },
   adbBtn: {
     flexDirection: "row",
     gap: 6,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   btnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
   adbText: { fontWeight: "700", fontSize: 14 },
   errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     borderRadius: 12,
     borderWidth: 1,
     padding: 12,
   },
-  errorText: { fontSize: 13 },
+  errorText: { fontSize: 12.5, flex: 1 },
 });

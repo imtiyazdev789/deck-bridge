@@ -19,6 +19,9 @@
     "modules/**/*.ts",
     "services/**/*.ts",
     "storage/**/*.ts",
-    "store/**/*.ts"
-  ]
+    "store/**/*.ts",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ],
+  "extends": "expo/tsconfig.base"
 }

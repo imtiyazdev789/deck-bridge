@@ -4,8 +4,11 @@ import { useDeckStore } from "../store/useDeckStore";
 export interface AppThemeColors {
   isDark: boolean;
   bg: string;
+  surface: string;
   card: string;
+  cardElevated: string;
   tile: string;
+  tileElevated: string;
   tilePressed: string;
   emptyTile: string;
   border: string;
@@ -16,6 +19,16 @@ export interface AppThemeColors {
   inputBg: string;
   pillBg: string;
   modalBackdrop: string;
+  accent: string;
+  accentStrong: string;
+  accentSoft: string;
+  success: string;
+  successBg: string;
+  successBorder: string;
+  warning: string;
+  warningBg: string;
+  warningBorder: string;
+  danger: string;
   dangerBg: string;
   dangerBorder: string;
   dangerText: string;
@@ -27,41 +40,67 @@ export interface AppThemeColors {
 const DARK_THEME: AppThemeColors = {
   isDark: true,
   bg: "#000000",
-  card: "#0A0A0A",
-  tile: "#070707",
-  tilePressed: "#141414",
-  emptyTile: "#020202",
-  border: "#262626",
-  subtleBorder: "#141414",
-  text: "#FFFFFF",
-  textSecondary: "#D4D4D4",
-  muted: "#737373",
-  inputBg: "#050505",
-  pillBg: "#141414",
-  modalBackdrop: "rgba(0,0,0,0.88)",
-  dangerBg: "#1C0B0B",
+  surface: "#06080E",
+  card: "#0B0F18",
+  cardElevated: "#111827",
+  tile: "#090D15",
+  tileElevated: "#101725",
+  tilePressed: "#162033",
+  emptyTile: "#030508",
+  border: "#1C2434",
+  subtleBorder: "#101622",
+  text: "#F8FAFC",
+  textSecondary: "#CBD5E1",
+  muted: "#64748B",
+  inputBg: "#06090F",
+  pillBg: "#121824",
+  modalBackdrop: "rgba(0,0,0,0.90)",
+  accent: "#38BDF8",
+  accentStrong: "#0284C7",
+  accentSoft: "rgba(56, 189, 248, 0.14)",
+  success: "#22C55E",
+  successBg: "rgba(34, 197, 94, 0.14)",
+  successBorder: "rgba(34, 197, 94, 0.35)",
+  warning: "#F59E0B",
+  warningBg: "rgba(245, 158, 11, 0.14)",
+  warningBorder: "rgba(245, 158, 11, 0.38)",
+  danger: "#EF4444",
+  dangerBg: "#1E0B0E",
   dangerBorder: "#7F1D1D",
   dangerText: "#FCA5A5",
-  adbBg: "#082F49",
+  adbBg: "#07253B",
   adbBorder: "#0369A1",
   adbText: "#38BDF8",
 };
 
 const LIGHT_THEME: AppThemeColors = {
   isDark: false,
-  bg: "#F8FAFC",
+  bg: "#F1F5F9",
+  surface: "#E2E8F0",
   card: "#FFFFFF",
+  cardElevated: "#F8FAFC",
   tile: "#FFFFFF",
+  tileElevated: "#F8FAFC",
   tilePressed: "#E2E8F0",
-  emptyTile: "#F1F5F9",
-  border: "#E2E8F0",
-  subtleBorder: "#CBD5E1",
+  emptyTile: "#E8EEF5",
+  border: "#CBD5E1",
+  subtleBorder: "#E2E8F0",
   text: "#0F172A",
   textSecondary: "#334155",
   muted: "#64748B",
-  inputBg: "#F1F5F9",
+  inputBg: "#F8FAFC",
   pillBg: "#E2E8F0",
-  modalBackdrop: "rgba(15,23,42,0.65)",
+  modalBackdrop: "rgba(15,23,42,0.68)",
+  accent: "#0284C7",
+  accentStrong: "#0369A1",
+  accentSoft: "rgba(2, 132, 199, 0.12)",
+  success: "#16A34A",
+  successBg: "rgba(22, 163, 74, 0.12)",
+  successBorder: "rgba(22, 163, 74, 0.35)",
+  warning: "#D97706",
+  warningBg: "rgba(217, 119, 6, 0.12)",
+  warningBorder: "rgba(217, 119, 6, 0.35)",
+  danger: "#DC2626",
   dangerBg: "#FEF2F2",
   dangerBorder: "#FECACA",
   dangerText: "#DC2626",

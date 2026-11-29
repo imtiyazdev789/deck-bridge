@@ -43,14 +43,28 @@ export default function NightClockScreen() {
 
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const dateStr = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  const isLive = status === "connected";
 
   return (
     <Pressable style={styles.root} onPress={() => router.back()}>
-      <View style={{ transform: [{ translateX: shift.x }, { translateY: shift.y }], alignItems: "center" }}>
+      <View
+        style={{
+          transform: [{ translateX: shift.x }, { translateY: shift.y }],
+          alignItems: "center",
+        }}
+      >
         <Text style={styles.clock}>{timeStr}</Text>
-        <Text style={styles.meta}>
-          {dateStr} • Battery {batteryPct}% • {status === "connected" ? "Live" : "Standby"}
-        </Text>
+        <View style={styles.metaRow}>
+          <View
+            style={[
+              styles.dot,
+              { backgroundColor: isLive ? "#14532D" : "#3F3F46" },
+            ]}
+          />
+          <Text style={styles.meta}>
+            {dateStr} · {batteryPct}% · {isLive ? "Live" : "Standby"}
+          </Text>
+        </View>
         <Text style={styles.hint}>Tap anywhere to return to Deck</Text>
       </View>
     </Pressable>
@@ -66,18 +80,30 @@ const styles = StyleSheet.create({
   },
   clock: {
     color: "#3F3F46",
-    fontSize: 82,
+    fontSize: 88,
     fontWeight: "200",
     letterSpacing: 4,
+    fontVariant: ["tabular-nums"],
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginTop: 8,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 99,
   },
   meta: {
     color: "#27272A",
     fontSize: 13,
-    marginTop: 8,
+    fontWeight: "600",
   },
   hint: {
     color: "#18181B",
     fontSize: 11,
-    marginTop: 18,
+    marginTop: 22,
   },
 });
