@@ -4,9 +4,9 @@ This document specifies the automated verification gates, build prerequisites, d
 
 ---
 
-## 1. Pull Request Validation (`.github/workflows/ci.yml`)
+## 1. Main Branch Validation (`.github/workflows/ci.yml`)
 
-Every pull request and push to `main` runs headless validation across Rust, TypeScript, and Expo configurations without requiring GUI WebKit toolchains for core tests.
+Every commit pushed or merged into `main` runs headless validation across Rust, TypeScript, and Expo configurations without triggering builds on feature branches or open PRs.
 
 ### 1.1 Rust Quality & Headless Core Tests
 * **Toolchain:** Rust `>= 1.95` (per `rust-toolchain.toml`, required by `sysinfo 0.40.x`).
