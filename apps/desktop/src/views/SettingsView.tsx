@@ -85,7 +85,7 @@ export function SettingsView({
                 Minimize to Tray on Close
               </div>
               <div className="text-xs text-slate-500 dark:text-neutral-400">
-                Destroy WebView on close to keep idle RAM under 25 MB
+                Keep running quietly in the system tray to save memory
               </div>
             </div>
             <input
@@ -102,7 +102,7 @@ export function SettingsView({
                 Launch Minimized on Startup
               </div>
               <div className="text-xs text-slate-500 dark:text-neutral-400">
-                Boot silently into system tray at OS login (--minimized)
+                Start silently in the system tray when you sign in
               </div>
             </div>
             <input
@@ -115,7 +115,7 @@ export function SettingsView({
 
           <div className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 p-4 space-y-2">
             <div className="flex justify-between text-xs">
-              <span className="text-slate-600 dark:text-neutral-300">LAN Server Port</span>
+              <span className="text-slate-600 dark:text-neutral-300">Connection Port</span>
               <span className="font-mono text-sky-600 dark:text-sky-400">{draft.server_port}</span>
             </div>
             <div className="flex gap-2">
@@ -232,7 +232,7 @@ export function SettingsView({
           <div className="space-y-3 text-xs">
             <div className="grid gap-2 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 p-3">
-                <div className="text-slate-500 dark:text-neutral-400">mDNS Discovery</div>
+                <div className="text-slate-500 dark:text-neutral-400">Nearby Wi-Fi Discovery</div>
                 <div className="mt-1 font-medium text-slate-900 dark:text-neutral-100">
                   {diagnostics.mdns_status}
                 </div>
@@ -248,8 +248,8 @@ export function SettingsView({
               <div className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 p-3">
                 <div className="text-slate-500 dark:text-neutral-400">Sensors</div>
                 <div className="mt-1 font-medium text-slate-900 dark:text-neutral-100">
-                  NVML: {diagnostics.nvml_available ? "Yes" : "No"} • CPU Temp:{" "}
-                  {diagnostics.cpu_temp_available ? "Yes" : "N/A"}
+                  GPU: {diagnostics.nvml_available ? "Available" : "Unavailable"} • CPU Temp:{" "}
+                  {diagnostics.cpu_temp_available ? "Available" : "N/A"}
                 </div>
               </div>
             </div>

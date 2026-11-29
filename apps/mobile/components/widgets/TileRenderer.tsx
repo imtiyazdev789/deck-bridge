@@ -281,19 +281,33 @@ const TouchSlider = React.memo(
             ]}
           />
         </View>
-        <View
-          pointerEvents="none"
-          style={[
-            styles.sliderThumb,
-            {
-              left: `${clamped}%`,
-              backgroundColor: "#FFFFFF",
-              borderColor: accent,
-              shadowColor: thumbBorderColor,
-              transform: [{ translateX: -9 }, { scale: dragging ? 1.18 : 1 }],
-            },
-          ]}
-        />
+          {dragging && (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.sliderTooltip,
+                {
+                  left: `${clamped}%`,
+                  backgroundColor: accent,
+                },
+              ]}
+            >
+              <Text style={styles.sliderTooltipText}>{clamped}%</Text>
+            </View>
+          )}
+          <View
+            pointerEvents="none"
+            style={[
+              styles.sliderThumb,
+              {
+                left: `${clamped}%`,
+                backgroundColor: "#FFFFFF",
+                borderColor: accent,
+                shadowColor: thumbBorderColor,
+                transform: [{ translateX: -9 }, { scale: dragging ? 1.24 : 1 }],
+              },
+            ]}
+          />
       </View>
     );
   },
@@ -420,7 +434,7 @@ const GpuGaugeBody = React.memo(
           </Text>
           <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
             {gpuTemp !== null ? `${gpuTemp.toFixed(0)}°C · ` : ""}
-            {vram !== null ? `${vram} MB` : "No NVML"}
+            {vram !== null ? `${vram} MB` : "Unavailable"}
           </Text>
         </View>
         <RadialGauge pct={gpuLoad ?? 0} accent={accent} trackColor={theme.pillBg} />
@@ -788,6 +802,7 @@ export const TileRenderer = React.memo(
 
     const lastVolSentMs = useRef(0);
     const scaleAnim = useRef(new Animated.Value(1)).current;
+    const iconPopAnim = useRef(new Animated.Value(1)).current;
     const theme = useAppTheme();
     const tileState = useDeckStore((s) => s.tileStates[tile.id]);
     const accent = tile.accent_hex || theme.accent;
@@ -1104,6 +1119,13 @@ export const TileRenderer = React.memo(
       tile.widget === "companion_bot";
 
     const handlePress = () => {
+      iconPopAnim.setValue(0.75);
+      Animated.spring(iconPopAnim, {
+        toValue: 1,
+        friction: 4,
+        tension: 160,
+        useNativeDriver: true,
+      }).start();
       if (tile.widget === "process_killer") {
         onOpenProcessKiller();
         return;
@@ -1172,11 +1194,12 @@ export const TileRenderer = React.memo(
           />
 
           <View style={styles.headerRow}>
-            <View
+            <Animated.View
               style={[
                 styles.iconChip,
                 {
                   backgroundColor: isActive ? `${theme.danger}24` : `${accent}1E`,
+                  transform: [{ scale: iconPopAnim }],
                 },
               ]}
             >
@@ -1189,7 +1212,7 @@ export const TileRenderer = React.memo(
               ) : (
                 tileIcon
               )}
-            </View>
+            </Animated.View>
             <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
               {tile.label}
             </Text>
@@ -1455,7 +1478,24 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 2.5,
-    elevation: 3,
+    elevation: 4,
+  },
+  sliderTooltip: {
+    position: "absolute",
+    top: -20,
+    minWidth: 34,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    alignItems: "center",
+    transform: [{ translateX: -17 }],
+    elevation: 6,
+  },
+  sliderTooltipText: {
+    color: "#FFFFFF",
+    fontSize: 9.5,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
   netBody: {
     justifyContent: "flex-end",

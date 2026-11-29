@@ -46,7 +46,7 @@ export default function IndexScreen() {
       >
         <BridgeMascot mood="live" size={88} />
         <Text style={styles.brand}>DeckBridge</Text>
-        <Text style={styles.sub}>Syncing bridge core...</Text>
+        <Text style={styles.sub}>Starting DeckBridge...</Text>
         <ActivityIndicator size="small" color="#38BDF8" style={styles.spinner} />
       </Animated.View>
     </View>

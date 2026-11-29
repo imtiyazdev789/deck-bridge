@@ -36,7 +36,42 @@ Grab the latest prebuilt desktop installer and standalone Android APK directly f
 Verify download integrity anytime with `SHA256SUMS.txt` attached to every GitHub Release.
 
 > [!NOTE]
-> **If the Releases page is empty on a newly created repository or fork:** CI checks run on every push to `main`, while downloadable installers + APKs are built by the **[Release workflow](./.github/workflows/release.yml)**. Push a version tag (`git tag v2.0.0 && git push origin v2.0.0`) or click **Actions → Release → Run workflow** on GitHub to publish a public release.
+> **If the Releases page only shows source archives on a fresh fork/tag:** Check **GitHub → Actions → Release**. Tagged pushes (`v*.*.*`) and manual runs (`Run workflow`) automatically attach `.msi`/`.exe`, `.deb`/`.AppImage`, `.dmg`, `deckbridge-android-<ver>.apk`, and `SHA256SUMS.txt` once all jobs finish.
+
+---
+
+## How to Install, Set Up Both Apps & Connect
+
+### Step 1 — Install & Start the Desktop App (PC / Mac / Linux)
+1. Download and install the latest Desktop package for your OS from **[GitHub Releases](https://github.com/imtiyazdev789/deck-bridge/releases/latest)**.
+2. Launch **DeckBridge** (if using Windows Wi-Fi pairing, allow **Private network access** in the Windows Firewall prompt for TCP port **`8765`**, or run in elevated PowerShell:
+   `New-NetFirewallRule -DisplayName "DeckBridge" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow`).
+3. Verify the **System Tray icon** shows **Amber (Waiting for Phone)** and the **Connect** tab lists your PC's LAN IP (`e.g. 192.168.0.x:8765`).
+4. Click **Pair New Phone** on Desktop to display a **QR code** and a single-use **6-digit PIN** (valid for 120 seconds).
+
+### Step 2 — Install the Mobile Companion App (Android 10+)
+1. Download `deckbridge-android-<ver>.apk` onto your phone and open it to install (grant your browser/file manager permission for **"Install unknown apps"** when prompted).
+2. Open **DeckBridge** on your phone.
+
+### Step 3 — Connect Mobile to PC (Choose Any of 3 Methods)
+* **Method A: Scan QR Code (Fastest on same Wi-Fi)**
+  1. Tap **Enable Camera Scanner** on the **QR Scan** tab.
+  2. Point at the QR code shown on DeckBridge Desktop — the phone pairs, stores its encrypted key in Android Keystore, and opens your live Deck immediately.
+* **Method B: Auto-Discovered Wi-Fi (mDNS) or Manual IP**
+  1. Switch to the **Wi-Fi** tab and tap your PC under **Nearby PCs** (or enter your PC LAN IP + Port `8765` on **Manual / USB**).
+  2. Type the **6-digit PIN** shown on Desktop and tap **Pair Wi-Fi**.
+* **Method C: USB or Wireless ADB Tunnel (Zero Firewall / Strict Wi-Fi Bypass)**
+  1. Enable **Developer Options → USB Debugging** (or **Wireless Debugging**) on Android and connect via `adb`:
+     ```bash
+     adb devices -l
+     adb reverse tcp:8765 tcp:8765
+     ```
+     *(Or toggle **USB ADB Tunnel** directly on Desktop **Connect** / System Tray).*
+  2. On Desktop click **Pair New Phone**, then on Mobile open **Manual / USB**, enter the **6-digit PIN**, and tap **Pair USB / ADB** (`127.0.0.1:8765`).
+
+### Step 4 — Customize & Control
+* Open **Deck Studio** on Desktop to drag/drop widgets from the **Widget Palette**, rename pages, change icons/colors, and click **Publish to Phone**.
+* On Mobile, tap the **HUD Clock** or **BridgeBot** character for the Desk Clock showcase, slide **Volume** / **Screen Brightness** bars smoothly, or swipe between pages.
 
 ---
 

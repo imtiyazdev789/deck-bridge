@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Check, ShieldAlert, X } from "lucide-react-native";
 import { useApprovalStore } from "../../store/useDeckStore";
 import { deckClient } from "../../services/deckClient";
@@ -10,9 +10,25 @@ export function ApprovalModal() {
   const prompt = useApprovalStore((s) => s.prompt);
   const [remainingSec, setRemainingSec] = useState(60);
   const [totalSec, setTotalSec] = useState(60);
+  const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     if (!prompt) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.08,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
     const initial = Math.max(1, Math.ceil((prompt.expiresAtMs - Date.now()) / 1000));
     setTotalSec(initial);
     const update = () => {
@@ -20,8 +36,11 @@ export function ApprovalModal() {
     };
     update();
     const timer = setInterval(update, 500);
-    return () => clearInterval(timer);
-  }, [prompt]);
+    return () => {
+      loop.stop();
+      clearInterval(timer);
+    };
+  }, [prompt, pulseAnim]);
 
   if (!prompt) return null;
 
@@ -32,10 +51,15 @@ export function ApprovalModal() {
       <View style={[styles.backdrop, { backgroundColor: theme.modalBackdrop }]}>
         <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.warning }]}>
           <View style={styles.header}>
-            <View style={[styles.badge, { backgroundColor: theme.warningBg }]}>
+            <Animated.View
+              style={[
+                styles.badge,
+                { backgroundColor: theme.warningBg, transform: [{ scale: pulseAnim }] },
+              ]}
+            >
               <ShieldAlert size={16} color={theme.warning} />
               <Text style={[styles.source, { color: theme.warning }]}>{prompt.source}</Text>
-            </View>
+            </Animated.View>
             <Text style={[styles.timer, { color: theme.muted }]}>{remainingSec}s left</Text>
           </View>
 

@@ -91,7 +91,7 @@ export function ActionsView({
             Actions & Integrations
           </h1>
           <p className="text-xs text-slate-500 dark:text-neutral-400">
-            Mobile taps can only invoke allowlisted actions defined here (zero shell execution).
+            Your phone can only trigger approved actions configured here.
           </p>
         </div>
 
@@ -117,7 +117,7 @@ export function ActionsView({
           >
             <option value="launch_app">Desktop Application</option>
             <option value="launch_url">HTTPS URL</option>
-            <option value="run_script">Local Script (Direct Spawn)</option>
+            <option value="run_script">Local Script</option>
           </select>
           <input
             placeholder={kindType === "launch_url" ? "https://localhost:3000" : "Executable path"}
@@ -180,10 +180,10 @@ export function ActionsView({
             <Terminal className="h-5 w-5 text-sky-500 dark:text-sky-400" />
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Loopback Developer & AI Approval Webhook (127.0.0.1:{webhook.port})
+                Local App & AI Approval Prompts (127.0.0.1:{webhook.port})
               </h2>
               <p className="text-xs text-slate-500 dark:text-neutral-400">
-                Unreachable from LAN. Lets local scripts and AI agents push Allow/Deny prompts to your phone.
+                Local-only endpoint letting scripts and AI tools send Allow/Deny prompts to your phone.
               </p>
             </div>
           </div>

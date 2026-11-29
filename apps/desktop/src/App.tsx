@@ -94,7 +94,7 @@ export default function App() {
   if (!snapshot) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50 dark:bg-neutral-950 text-sm text-slate-500 dark:text-neutral-400">
-        {error ? `Initialization error: ${error}` : "Connecting to DeckBridge core..."}
+        {error ? `Initialization error: ${error}` : "Starting DeckBridge..."}
       </div>
     );
   }
@@ -130,7 +130,7 @@ export default function App() {
               />
               <div>
                 <div className="text-sm font-semibold text-slate-900 dark:text-white">DeckBridge</div>
-                <div className="text-[11px] text-slate-400 dark:text-neutral-500">v2.0 Rust Core</div>
+                <div className="text-[11px] text-slate-400 dark:text-neutral-500">v2.0 Desktop</div>
               </div>
             </div>
             <button
