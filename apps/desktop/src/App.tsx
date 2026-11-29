@@ -10,6 +10,8 @@ import type {
   ThemeMode,
 } from "@deckbridge/protocol";
 import { commands, events } from "./lib/bindings";
+import { alerts, formatAlertError } from "./lib/alerts";
+import { AlertCenterButton, AlertHost } from "./components/AlertHost";
 import { DesktopSplash } from "./components/DesktopSplash";
 import { PairingModal } from "./components/PairingModal";
 import { ConnectView } from "./views/ConnectView";
@@ -91,11 +93,15 @@ export default function App() {
           return { ...prev, connected_health: [...rest, e.payload] };
         });
       }),
-      events.pairingCompletedEvent.listen(() => {
+      events.pairingCompletedEvent.listen((e) => {
         setPairingModal(null);
+        alerts.success("Device Paired", `${e.payload.device_name} is ready`);
         void hydrate();
       }),
       events.diagnosticsLogEvent.listen((e) => {
+        if (e.payload.level === "error") {
+          alerts.error(`Host Alert (${e.payload.source})`, e.payload.message);
+        }
         setSnapshot((prev) =>
           prev ? { ...prev, logs: [e.payload, ...prev.logs].slice(0, 100) } : prev,
         );
@@ -125,18 +131,28 @@ export default function App() {
   ];
 
   const beginPairing = async () => {
-    const info = await commands.beginPairing();
-    setPairingModal(info);
+    try {
+      const info = await commands.beginPairing();
+      setPairingModal(info);
+      alerts.info("Pairing Active", "Scan QR code or enter PIN on your phone");
+    } catch (err) {
+      alerts.error("Pairing Failed", formatAlertError(err));
+    }
   };
 
   const quickToggleTheme = async () => {
-    const nextTheme: ThemeMode = snapshot.settings.theme === "dark" ? "light" : "dark";
-    const updated = await commands.updateSettings({ ...snapshot.settings, theme: nextTheme });
-    setSnapshot((prev) => (prev ? { ...prev, settings: updated } : prev));
+    try {
+      const nextTheme: ThemeMode = snapshot.settings.theme === "dark" ? "light" : "dark";
+      const updated = await commands.updateSettings({ ...snapshot.settings, theme: nextTheme });
+      setSnapshot((prev) => (prev ? { ...prev, settings: updated } : prev));
+    } catch (err) {
+      alerts.error("Theme Update Failed", formatAlertError(err));
+    }
   };
 
   return (
     <div className="relative flex h-screen bg-slate-50 text-slate-900 dark:bg-neutral-950 dark:text-neutral-100 transition-colors">
+      <AlertHost />
       {splashVisible && (
         <DesktopSplash
           ready
@@ -212,6 +228,9 @@ export default function App() {
           <div className="mt-1 font-mono text-[11px] text-slate-500 dark:text-neutral-500">
             Port :{snapshot.server.port} • {snapshot.server.connected_count} online
           </div>
+          <div className="mt-2.5">
+            <AlertCenterButton />
+          </div>
         </div>
       </aside>
 
@@ -222,17 +241,46 @@ export default function App() {
             connectedHealth={snapshot.connected_health}
             logs={snapshot.logs}
             onStartServer={() => {
-              void commands.startServer(snapshot.settings.server_port).then(() => hydrate());
+              void commands
+                .startServer(snapshot.settings.server_port)
+                .then(() => {
+                  alerts.success(
+                    "Bridge Server Started",
+                    `Listening on port ${snapshot.settings.server_port}`,
+                  );
+                  return hydrate();
+                })
+                .catch((err) => alerts.error("Failed to Start Server", formatAlertError(err)));
             }}
             onStopServer={() => {
-              void commands.stopServer().then(() => hydrate());
+              void commands
+                .stopServer()
+                .then(() => {
+                  alerts.info("Bridge Server Stopped");
+                  return hydrate();
+                })
+                .catch((err) => alerts.error("Failed to Stop Server", formatAlertError(err)));
             }}
             onBeginPairing={() => void beginPairing()}
             onToggleAdb={(enabled) => {
-              void commands.toggleAdbTunnel(enabled).then(() => hydrate());
+              void commands
+                .toggleAdbTunnel(enabled)
+                .then(() => {
+                  alerts.success(
+                    enabled ? "USB Cable Tunnel Enabled" : "USB Cable Tunnel Disabled",
+                  );
+                  return hydrate();
+                })
+                .catch((err) => alerts.error("USB Tunnel Error", formatAlertError(err)));
             }}
             onRevokeDevice={(id) => {
-              void commands.revokeDevice(id).then(() => hydrate());
+              void commands
+                .revokeDevice(id)
+                .then(() => {
+                  alerts.warning("Device Revoked", "Removed paired device access");
+                  return hydrate();
+                })
+                .catch((err) => alerts.error("Revoke Failed", formatAlertError(err)));
             }}
           />
         )}
@@ -243,10 +291,18 @@ export default function App() {
             draftLayout={snapshot.layout.draft}
             actions={snapshot.actions}
             onSaveDraft={(layout: DeckLayout) => {
-              void commands.saveLayoutDraft(layout);
+              void commands
+                .saveLayoutDraft(layout)
+                .catch((err) => alerts.error("Draft Save Failed", formatAlertError(err)));
             }}
             onPublish={(layout: DeckLayout) => {
-              void commands.publishLayout(layout).then(() => hydrate());
+              void commands
+                .publishLayout(layout)
+                .then(() => {
+                  alerts.success("Layout Published", "Synced active deck to connected phones");
+                  return hydrate();
+                })
+                .catch((err) => alerts.error("Publish Failed", formatAlertError(err)));
             }}
           />
         )}
@@ -257,21 +313,55 @@ export default function App() {
             webhook={snapshot.webhook}
             settings={snapshot.settings}
             onUpsertAction={async (action: ActionDefinition) => {
-              await commands.upsertAction(action);
-              await hydrate();
+              try {
+                await commands.upsertAction(action);
+                alerts.success("Action Saved", action.label);
+                await hydrate();
+              } catch (err) {
+                alerts.error("Save Action Failed", formatAlertError(err));
+              }
             }}
             onDeleteAction={async (id: string) => {
-              await commands.deleteAction(id);
-              await hydrate();
+              try {
+                await commands.deleteAction(id);
+                alerts.info("Action Deleted", id);
+                await hydrate();
+              } catch (err) {
+                alerts.error("Delete Action Failed", formatAlertError(err));
+              }
             }}
-            onTestAction={(id: string) => commands.testAction(id, null)}
+            onTestAction={async (id: string) => {
+              try {
+                const res = await commands.testAction(id, null);
+                if (res.ok) {
+                  alerts.success(`Test Passed · ${id}`, res.message);
+                } else {
+                  alerts.error(`Test Failed · ${id}`, res.message);
+                }
+                return res;
+              } catch (err) {
+                const msg = formatAlertError(err);
+                alerts.error(`Test Error · ${id}`, msg);
+                return { ok: false, message: msg, exit_code: null };
+              }
+            }}
             onUpdateSettings={async (next: AppSettings) => {
-              await commands.updateSettings(next);
-              await hydrate();
+              try {
+                await commands.updateSettings(next);
+                alerts.success("Settings Saved");
+                await hydrate();
+              } catch (err) {
+                alerts.error("Settings Save Failed", formatAlertError(err));
+              }
             }}
             onRegenerateWebhookSecret={async () => {
-              await commands.regenerateWebhookSecret();
-              await hydrate();
+              try {
+                await commands.regenerateWebhookSecret();
+                alerts.warning("Webhook Secret Rotated", "Update existing scripts with the new secret");
+                await hydrate();
+              } catch (err) {
+                alerts.error("Secret Rotation Failed", formatAlertError(err));
+              }
             }}
           />
         )}
@@ -283,16 +373,34 @@ export default function App() {
             diagnostics={diagnostics}
             logs={snapshot.logs}
             onSaveSettings={async (next: AppSettings) => {
-              await commands.updateSettings(next);
-              await hydrate();
+              try {
+                await commands.updateSettings(next);
+                alerts.success("Settings Applied");
+                await hydrate();
+              } catch (err) {
+                alerts.error("Failed to Save Settings", formatAlertError(err));
+              }
             }}
             onRevokeDevice={async (id: string) => {
-              await commands.revokeDevice(id);
-              await hydrate();
+              try {
+                await commands.revokeDevice(id);
+                alerts.warning("Device Revoked", id);
+                await hydrate();
+              } catch (err) {
+                alerts.error("Failed to Revoke Device", formatAlertError(err));
+              }
             }}
             onRunDiagnostics={async () => {
-              const report = await commands.runNetworkDiagnostics();
-              setDiagnostics(report);
+              try {
+                const report = await commands.runNetworkDiagnostics();
+                setDiagnostics(report);
+                alerts.info(
+                  "Health Check Complete",
+                  `${report.lan_ips.length} LAN IP(s) detected · ${report.mdns_status}`,
+                );
+              } catch (err) {
+                alerts.error("Health Check Failed", formatAlertError(err));
+              }
             }}
           />
         )}

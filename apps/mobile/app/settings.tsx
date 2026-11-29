@@ -31,6 +31,7 @@ import {
 import { clearCredentials, saveCredentials } from "../storage/auth";
 import { clearCachedLayout, type MobileThemePreference } from "../storage/mmkv";
 import {
+  mobileAlerts,
   useConnectionStore,
   useDeckStore,
   useHealthStore,
@@ -114,6 +115,10 @@ export default function MobileSettingsScreen() {
     await saveCredentials(next);
     deckClient.disconnect();
     deckClient.connectWithCredentials(next);
+    mobileAlerts.info(
+      useUsb ? "Switched to USB Mode" : "Switched to Wi-Fi Mode",
+      useUsb ? "Connecting via USB cable" : `Connecting to ${creds.host}`,
+    );
   };
 
   const handleUnpair = async () => {
@@ -125,6 +130,7 @@ export default function MobileSettingsScreen() {
     await clearCredentials();
     clearCachedLayout();
     useConnectionStore.getState().setCredentials(null);
+    mobileAlerts.warning("Device Unpaired", "Removed saved computer credentials");
     router.replace("/pair");
   };
 

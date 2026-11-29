@@ -44,27 +44,53 @@ export const useConnectionStore = create<ConnectionState>((set) => ({
   setRttMs: (rttMs) => set({ rttMs }),
 }));
 
+export interface AppAlertItem {
+  id: string;
+  level: ToastLevel;
+  title: string;
+  body: string;
+  createdAt: number;
+  durationMs: number;
+}
+
+const ALERT_DURATIONS: Record<ToastLevel, number> = {
+  success: 2800,
+  info: 3200,
+  warning: 4200,
+  error: 5200,
+};
+
+let mobileAlertSeq = 0;
+
 interface DeckState {
   layout: DeckLayout | null;
   tileStates: Record<string, TileState>;
   activePage: number;
   prefs: MobilePreferences;
-  toast: { title: string; body: string; level: ToastLevel } | null;
+  alerts: AppAlertItem[];
   setLayout: (layout: DeckLayout) => void;
   setTileStates: (states: TileState[]) => void;
   upsertTileState: (state: TileState) => void;
   setActivePage: (page: number) => void;
   stepPage: (delta: number) => void;
   updatePrefs: (patch: Partial<MobilePreferences>) => void;
+  pushAlert: (alert: {
+    title: string;
+    body: string;
+    level: ToastLevel;
+    durationMs?: number;
+  }) => void;
+  dismissAlert: (id: string) => void;
+  clearAlerts: () => void;
   showToast: (toast: { title: string; body: string; level: ToastLevel } | null) => void;
 }
 
-export const useDeckStore = create<DeckState>((set) => ({
+export const useDeckStore = create<DeckState>((set, get) => ({
   layout: getCachedLayout(),
   tileStates: {},
   activePage: 0,
   prefs: getPreferences(),
-  toast: null,
+  alerts: [],
   setLayout: (layout) => {
     saveCachedLayout(layout);
     set((s) => ({
@@ -95,8 +121,62 @@ export const useDeckStore = create<DeckState>((set) => ({
       savePreferences(next);
       return { prefs: next };
     }),
-  showToast: (toast) => set({ toast }),
+  pushAlert: (incoming) => {
+    const now = Date.now();
+    const current = get().alerts;
+    if (
+      current.some(
+        (a) =>
+          a.level === incoming.level &&
+          a.title === incoming.title &&
+          a.body === incoming.body &&
+          now - a.createdAt < 1400,
+      )
+    ) {
+      return;
+    }
+    mobileAlertSeq += 1;
+    const id = `m-alert-${now}-${mobileAlertSeq}`;
+    const durationMs = incoming.durationMs ?? ALERT_DURATIONS[incoming.level];
+    const nextItem: AppAlertItem = {
+      id,
+      level: incoming.level,
+      title: incoming.title,
+      body: incoming.body,
+      createdAt: now,
+      durationMs,
+    };
+    set((s) => ({ alerts: [...s.alerts.slice(-2), nextItem] }));
+    if (durationMs > 0) {
+      setTimeout(() => {
+        get().dismissAlert(id);
+      }, durationMs);
+    }
+  },
+  dismissAlert: (id) =>
+    set((s) => ({
+      alerts: s.alerts.filter((a) => a.id !== id),
+    })),
+  clearAlerts: () => set({ alerts: [] }),
+  showToast: (toast) => {
+    if (!toast) {
+      get().clearAlerts();
+      return;
+    }
+    get().pushAlert(toast);
+  },
 }));
+
+export const mobileAlerts = {
+  success: (title: string, body = "") =>
+    useDeckStore.getState().pushAlert({ level: "success", title, body }),
+  error: (title: string, body = "") =>
+    useDeckStore.getState().pushAlert({ level: "error", title, body }),
+  warning: (title: string, body = "") =>
+    useDeckStore.getState().pushAlert({ level: "warning", title, body }),
+  info: (title: string, body = "") =>
+    useDeckStore.getState().pushAlert({ level: "info", title, body }),
+};
 
 interface TelemetryState {
   cpuLoadPct: number;

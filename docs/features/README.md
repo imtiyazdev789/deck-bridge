@@ -16,3 +16,4 @@ Each document in this folder explains a core **DeckBridge v2.0** feature: **why*
 | [dev-power-pack-and-audio-switcher.md](./dev-power-pack-and-audio-switcher.md) | Audio Switcher, Dev Ports, Clipboard & GPU | Core Audio `IPolicyConfig`/`pactl`, `arboard`, loopback TCP port probe, `nvml-wrapper` Watts/Fan |
 | [obs-and-docker-controls.md](./obs-and-docker-controls.md) | OBS Studio & Docker Container Controls | Local `obs-websocket` v5 (`tokio-tungstenite`), `sha2` auth, direct `docker ps`/start/stop CLI |
 | [PHASE5_VISION_AND_FEASIBILITY.md](./PHASE5_VISION_AND_FEASIBILITY.md) | Phase 5+ Feasibility & Expansion Plan | Design proposal for Multi-PC switching, `.ics` Calendar, 115+ preset widgets & 30 templates |
+| [custom-alert-system.md](./custom-alert-system.md) | Custom Alert Center & Toast Queue | Multi-level stacked alerts, hover/tap dismiss, history drawer, error copy across Desktop & Mobile |

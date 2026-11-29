@@ -7,6 +7,7 @@ import type {
   AppSettings,
   WebhookConfigView,
 } from "@deckbridge/protocol";
+import { alerts } from "../lib/alerts";
 
 interface ActionsViewProps {
   actions: ActionDefinition[];
@@ -35,7 +36,6 @@ export function ActionsView({
   >("launch_app");
   const [target, setTarget] = useState("");
   const [argsText, setArgsText] = useState("");
-  const [testBanner, setTestBanner] = useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,8 +81,7 @@ export function ActionsView({
   };
 
   const runTest = async (id: string) => {
-    const res = await onTestAction(id);
-    setTestBanner(`${id}: ${res.ok ? "OK" : "Error"} — ${res.message}`);
+    await onTestAction(id);
   };
 
   const curlSnippet = `curl -X POST http://127.0.0.1:${webhook.port}/hook/approval -H "Content-Type: application/json" -H "X-DeckBridge-Secret: ${webhook.secret}" -d "{\\"source\\":\\"cli\\",\\"title\\":\\"Allow deployment?\\",\\"detail\\":\\"cargo test --workspace\\"}"`;
@@ -98,12 +97,6 @@ export function ActionsView({
             Mobile taps can only invoke allowlisted actions defined here (zero shell execution).
           </p>
         </div>
-
-        {testBanner && (
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-700 dark:text-sky-300">
-            {testBanner}
-          </div>
-        )}
 
         <form onSubmit={(e) => void handleCreate(e)} className="grid gap-3 md:grid-cols-4">
           <input
@@ -221,7 +214,10 @@ export function ActionsView({
             {webhook.secret}
           </code>
           <button
-            onClick={() => void writeText(webhook.secret)}
+            onClick={() => {
+              void writeText(webhook.secret);
+              alerts.info("Webhook Secret Copied");
+            }}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-neutral-700 px-2.5 py-1 text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800"
           >
             <Copy className="h-3 w-3" />
@@ -240,7 +236,10 @@ export function ActionsView({
           <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-neutral-400">
             <span>Test Approval Request Snippet</span>
             <button
-              onClick={() => void writeText(curlSnippet)}
+              onClick={() => {
+                void writeText(curlSnippet);
+                alerts.info("Test Command Copied");
+              }}
               className="text-sky-600 dark:text-sky-400 hover:underline"
             >
               Copy curl

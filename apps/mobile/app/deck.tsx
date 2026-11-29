@@ -23,7 +23,6 @@ import {
   RefreshCw,
   Settings,
   Wifi,
-  X,
 } from "lucide-react-native";
 import {
   addVolumePageListener,
@@ -62,8 +61,7 @@ export default function DeckScreen() {
   const setActivePage = useDeckStore((s) => s.setActivePage);
   const stepPage = useDeckStore((s) => s.stepPage);
   const prefs = useDeckStore((s) => s.prefs);
-  const toast = useDeckStore((s) => s.toast);
-  const showToast = useDeckStore((s) => s.showToast);
+  const latestAlert = useDeckStore((s) => s.alerts[s.alerts.length - 1]);
 
   const status = useConnectionStore((s) => s.status);
   const rttMs = useConnectionStore((s) => s.rttMs);
@@ -118,12 +116,6 @@ export default function DeckScreen() {
       void setVolumeKeyPagingEnabled(false);
     };
   }, [prefs.volumeKeyPaging, stepPage]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => showToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast, showToast]);
 
   useEffect(() => {
     if (!prefs.autoNightClock) return;
@@ -212,20 +204,11 @@ export default function DeckScreen() {
         ? "muted"
         : cpuLoad >= 80 || (gpuLoad ?? 0) >= 85
           ? "hot"
-          : toast?.level === "success"
+          : latestAlert?.level === "success"
             ? "happy"
             : "live";
 
   const isWide = width >= 660;
-
-  const toastBorderColor =
-    toast?.level === "error"
-      ? theme.danger
-      : toast?.level === "warning"
-        ? theme.warning
-        : toast?.level === "success"
-          ? theme.success
-          : theme.accent;
 
   return (
     <View
@@ -356,26 +339,6 @@ export default function DeckScreen() {
           </Pressable>
         </View>
       </View>
-
-      {toast && (
-        <Pressable
-          onPress={() => showToast(null)}
-          style={[
-            styles.toastBanner,
-            {
-              backgroundColor: theme.cardElevated,
-              borderColor: toastBorderColor,
-            },
-          ]}
-        >
-          <View style={[styles.toastAccent, { backgroundColor: toastBorderColor }]} />
-          <View style={styles.toastTextWrap}>
-            <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
-            <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
-          </View>
-          <X size={14} color={theme.muted} />
-        </Pressable>
-      )}
 
       <View style={styles.pagerFrame} onLayout={handleGridLayout}>
         {pages.length === 0 ? (
@@ -588,37 +551,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: "center",
     alignItems: "center",
-  },
-  toastBanner: {
-    position: "absolute",
-    top: 52,
-    alignSelf: "center",
-    zIndex: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingRight: 12,
-    paddingVertical: 9,
-    maxWidth: "82%",
-    overflow: "hidden",
-  },
-  toastAccent: {
-    width: 4,
-    alignSelf: "stretch",
-  },
-  toastTextWrap: {
-    flexShrink: 1,
-    paddingLeft: 2,
-  },
-  toastTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  toastBody: {
-    fontSize: 11,
-    marginTop: 1,
   },
   pagerFrame: {
     flex: 1,
