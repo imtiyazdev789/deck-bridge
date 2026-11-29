@@ -20,6 +20,8 @@ use crate::{
     adapters::{PlatformAdapter, create_platform_adapter},
     ai_monitor::AiUsageMonitor,
     auth::unix_timestamp_ms,
+    docker::DockerMonitor,
+    obs::probe_obs_status,
 };
 
 #[derive(Clone)]
@@ -97,7 +99,7 @@ impl TelemetryHub {
                 let _ = tx.send(fast_msg);
 
                 if fast_tick_count.is_multiple_of(3) {
-                    let slow_msg = collector.sample_slow();
+                    let slow_msg = collector.sample_slow().await;
                     let _ = tx.send(slow_msg);
                 }
                 fast_tick_count = fast_tick_count.wrapping_add(1);
@@ -128,6 +130,7 @@ pub struct TelemetryCollector {
     adapter: Arc<dyn PlatformAdapter>,
     settings: Arc<RwLock<AppSettings>>,
     ai_monitor: AiUsageMonitor,
+    docker_monitor: DockerMonitor,
 }
 
 #[derive(Default)]
@@ -175,6 +178,7 @@ impl TelemetryCollector {
             adapter,
             settings,
             ai_monitor: AiUsageMonitor::default(),
+            docker_monitor: DockerMonitor::default(),
         }
     }
 
@@ -256,7 +260,7 @@ impl TelemetryCollector {
         }
     }
 
-    pub fn sample_slow(&mut self) -> ServerMessage {
+    pub async fn sample_slow(&mut self) -> ServerMessage {
         if let Some(components) = &mut self.components {
             components.refresh(true);
         }
@@ -313,6 +317,28 @@ impl TelemetryCollector {
         let audio_outputs = self.adapter.list_audio_outputs();
         let dev_ports = self.probe_dev_ports();
 
+        let (obs_enabled, obs_port, obs_password, docker_enabled) = {
+            let s = self.settings.read().await;
+            (
+                s.obs_enabled,
+                s.obs_ws_port,
+                s.obs_ws_password.clone(),
+                s.docker_enabled,
+            )
+        };
+
+        let obs = if obs_enabled {
+            probe_obs_status(obs_port, &obs_password).await
+        } else {
+            None
+        };
+
+        let docker_containers = if docker_enabled {
+            self.docker_monitor.sample()
+        } else {
+            vec![]
+        };
+
         ServerMessage::TelemetrySlowTick {
             timestamp_ms: unix_timestamp_ms(),
             gpu_temp_c: gpu.temp_c,
@@ -321,6 +347,8 @@ impl TelemetryCollector {
             ai_usage,
             audio_outputs,
             dev_ports,
+            obs,
+            docker_containers,
         }
     }
 

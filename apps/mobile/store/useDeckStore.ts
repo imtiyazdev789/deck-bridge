@@ -6,7 +6,9 @@ import type {
   ConnectionStatus,
   DeckLayout,
   DiskUsage,
+  DockerContainerInfo,
   NowPlayingState,
+  ObsStatus,
   PortStatus,
   ProcessSummary,
   TileState,
@@ -115,6 +117,8 @@ interface TelemetryState {
   aiUsage: AiUsageSummary[];
   audioOutputs: AudioOutputDevice[];
   devPorts: PortStatus[];
+  obs: ObsStatus | null;
+  dockerContainers: DockerContainerInfo[];
   applyFast: (payload: {
     cpu_load_pct: number;
     cpu_temp_c: number | null;
@@ -136,6 +140,8 @@ interface TelemetryState {
     ai_usage: AiUsageSummary[];
     audio_outputs: AudioOutputDevice[];
     dev_ports: PortStatus[];
+    obs: ObsStatus | null;
+    docker_containers: DockerContainerInfo[];
   }) => void;
 }
 
@@ -158,6 +164,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   aiUsage: [],
   audioOutputs: [],
   devPorts: [],
+  obs: null,
+  dockerContainers: [],
   applyFast: (p) =>
     set({
       cpuLoadPct: p.cpu_load_pct,
@@ -181,6 +189,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       aiUsage: p.ai_usage,
       audioOutputs: p.audio_outputs,
       devPorts: p.dev_ports,
+      obs: p.obs,
+      dockerContainers: p.docker_containers,
     }),
 }));
 

@@ -4,8 +4,10 @@ pub mod ai_monitor;
 pub mod auth;
 pub mod diagnostics;
 pub mod discovery;
+pub mod docker;
 pub mod error;
 pub mod hooks;
+pub mod obs;
 pub mod server;
 pub mod telemetry;
 
@@ -98,7 +100,11 @@ impl CoreEngine {
             committed_layout: Arc::new(RwLock::new(layout.unwrap_or_else(default_deck_layout))),
             draft_layout: Arc::new(RwLock::new(None)),
             tile_states: Arc::new(RwLock::new(HashMap::new())),
-            actions: Arc::new(ActionExecutor::new(Arc::clone(&adapter), action_list)),
+            actions: Arc::new(ActionExecutor::with_settings(
+                Arc::clone(&adapter),
+                action_list,
+                Arc::clone(&settings_store),
+            )),
             telemetry: TelemetryHub::with_deps(adapter, settings_store),
             hub: Arc::new(ConnectionHub::default()),
             approvals: Arc::new(PendingApprovals::default()),

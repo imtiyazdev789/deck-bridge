@@ -23,7 +23,7 @@ export const commands = {
 	listActions: (options?: InvokeOptions) => __TAURI_INVOKE<ActionDefinition_Serialize[]>("list_actions", undefined, options),
 	upsertAction: (action: ActionDefinition_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ActionDefinition_Serialize>("upsert_action", { action }, options),
 	deleteAction: (actionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_action", { actionId }, options),
-	testAction: (actionId: string, params: ActionParams | null, options?: InvokeOptions) => __TAURI_INVOKE<ActionTestResult_Serialize>("test_action", { actionId, params }, options),
+	testAction: (actionId: string, params: ActionParams_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<ActionTestResult_Serialize>("test_action", { actionId, params }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("get_settings", undefined, options),
 	updateSettings: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("update_settings", { settings }, options),
 	getWebhookConfig: (options?: InvokeOptions) => __TAURI_INVOKE<WebhookConfigView>("get_webhook_config", undefined, options),
@@ -60,11 +60,15 @@ export type ActionDefinition_Serialize = {
 
 export type ActionKind = ActionKind_Serialize | ActionKind_Deserialize;
 
-export type ActionKind_Deserialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "audio_output_set" } | { type: "clipboard_copy"; text: string } | { type: "system_lock" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir?: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir?: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
+export type ActionKind_Deserialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "audio_output_set" } | { type: "clipboard_copy"; text: string } | { type: "system_lock" } | { type: "obs_control" } | { type: "docker_control" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir?: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir?: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
 
-export type ActionKind_Serialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "audio_output_set" } | { type: "clipboard_copy"; text: string } | { type: "system_lock" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
+export type ActionKind_Serialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "audio_output_set" } | { type: "clipboard_copy"; text: string } | { type: "system_lock" } | { type: "obs_control" } | { type: "docker_control" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
 
-export type ActionParams = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "media_seek"; position_ms: number } | { kind: "audio_output_set"; device_id: string } | { kind: "clipboard_copy"; text: string } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
+export type ActionParams = ActionParams_Serialize | ActionParams_Deserialize;
+
+export type ActionParams_Deserialize = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "media_seek"; position_ms: number } | { kind: "audio_output_set"; device_id: string } | { kind: "clipboard_copy"; text: string } | { kind: "obs_command"; op: ObsOp; scene_name?: string | null } | { kind: "docker_command"; container_id: string; op: DockerOp } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
+
+export type ActionParams_Serialize = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "media_seek"; position_ms: number } | { kind: "audio_output_set"; device_id: string } | { kind: "clipboard_copy"; text: string } | { kind: "obs_command"; op: ObsOp; scene_name: string | null } | { kind: "docker_command"; container_id: string; op: DockerOp } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
 
 export type ActionTestResult = ActionTestResult_Serialize | ActionTestResult_Deserialize;
 
@@ -116,6 +120,10 @@ export type AppSettings_Deserialize = {
 	webhook_port: number,
 	theme?: ThemeMode,
 	watched_ports?: number[],
+	obs_enabled?: boolean,
+	obs_ws_port?: number,
+	obs_ws_password?: string,
+	docker_enabled?: boolean,
 };
 
 export type AppSettings_Serialize = {
@@ -132,6 +140,10 @@ export type AppSettings_Serialize = {
 	webhook_port: number,
 	theme: ThemeMode,
 	watched_ports: number[],
+	obs_enabled: boolean,
+	obs_ws_port: number,
+	obs_ws_password: string,
+	docker_enabled: boolean,
 };
 
 export type AppSnapshot = AppSnapshot_Serialize | AppSnapshot_Deserialize;
@@ -284,6 +296,8 @@ export type DiagnosticsReport = {
 	firewall_hints: FirewallHint[],
 };
 
+export type DockerOp = "start" | "stop" | "restart";
+
 export type FirewallHint = {
 	os: string,
 	command: string,
@@ -300,6 +314,8 @@ export type LogEntry = {
 export type LogLevel = "info" | "warn" | "error";
 
 export type MediaKeyKind = "play_pause" | "next" | "previous" | "stop";
+
+export type ObsOp = "set_scene" | "toggle_stream" | "toggle_record";
 
 export type PairedDeviceSummary = {
 	device_id: string,
@@ -367,7 +383,7 @@ export type WebhookConfigView = {
 	running: boolean,
 };
 
-export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "now_playing" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health" | "claude_usage" | "codex_usage" | "audio_output_switcher" | "port_monitor" | "clipboard_snippet";
+export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "now_playing" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health" | "claude_usage" | "codex_usage" | "audio_output_switcher" | "port_monitor" | "clipboard_snippet" | "obs_controller" | "docker_monitor";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

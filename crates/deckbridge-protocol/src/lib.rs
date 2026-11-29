@@ -84,6 +84,8 @@ pub enum ServerMessage {
         ai_usage: Vec<AiUsageSummary>,
         audio_outputs: Vec<AudioOutputDevice>,
         dev_ports: Vec<PortStatus>,
+        obs: Option<ObsStatus>,
+        docker_containers: Vec<DockerContainerInfo>,
     },
     ActionResult {
         request_id: String,
@@ -216,6 +218,41 @@ pub struct PortStatus {
     pub open: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ObsStatus {
+    pub connected: bool,
+    pub streaming: bool,
+    pub recording: bool,
+    pub current_scene: Option<String>,
+    pub scenes: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct DockerContainerInfo {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ObsOp {
+    SetScene,
+    ToggleStream,
+    ToggleRecord,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DockerOp {
+    Start,
+    Stop,
+    Restart,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum HapticKind {
@@ -308,6 +345,8 @@ pub enum WidgetKind {
     AudioOutputSwitcher,
     PortMonitor,
     ClipboardSnippet,
+    ObsController,
+    DockerMonitor,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -336,6 +375,14 @@ pub enum ActionParams {
     },
     ClipboardCopy {
         text: String,
+    },
+    ObsCommand {
+        op: ObsOp,
+        scene_name: Option<String>,
+    },
+    DockerCommand {
+        container_id: String,
+        op: DockerOp,
     },
     ProcessKill {
         pid: u32,
@@ -382,6 +429,8 @@ pub enum ActionKind {
         text: String,
     },
     SystemLock,
+    ObsControl,
+    DockerControl,
     ProcessKillCapability,
     LaunchApp {
         executable: String,
@@ -591,6 +640,22 @@ pub struct AppSettings {
     pub theme: ThemeMode,
     #[serde(default = "default_watched_ports")]
     pub watched_ports: Vec<u16>,
+    #[serde(default = "default_true")]
+    pub obs_enabled: bool,
+    #[serde(default = "default_obs_port")]
+    pub obs_ws_port: u16,
+    #[serde(default)]
+    pub obs_ws_password: String,
+    #[serde(default = "default_true")]
+    pub docker_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_obs_port() -> u16 {
+    4455
 }
 
 pub fn default_watched_ports() -> Vec<u16> {
@@ -613,6 +678,10 @@ impl Default for AppSettings {
             webhook_port: 8766,
             theme: ThemeMode::Dark,
             watched_ports: default_watched_ports(),
+            obs_enabled: true,
+            obs_ws_port: default_obs_port(),
+            obs_ws_password: String::new(),
+            docker_enabled: true,
         }
     }
 }
@@ -884,6 +953,16 @@ pub fn default_actions() -> Vec<ActionDefinition> {
             id: "system.lock_screen".to_string(),
             label: "Lock Workstation".to_string(),
             kind: ActionKind::SystemLock,
+        },
+        ActionDefinition {
+            id: "system.obs_control".to_string(),
+            label: "OBS Studio Control".to_string(),
+            kind: ActionKind::ObsControl,
+        },
+        ActionDefinition {
+            id: "system.docker_control".to_string(),
+            label: "Docker Container Control".to_string(),
+            kind: ActionKind::DockerControl,
         },
         ActionDefinition {
             id: "system.process_kill".to_string(),

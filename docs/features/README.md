@@ -14,3 +14,4 @@ Each document in this folder explains a core **DeckBridge v2.0** feature: **why*
 | [media-now-playing-and-seeking.md](./media-now-playing-and-seeking.md) | Live "Now Playing" & Scrub Seeking | WinRT `Windows::Media::Control`, Linux `playerctl`, macOS `osascript`, `TouchSlider` |
 | [ai-coding-session-widgets.md](./ai-coding-session-widgets.md) | Claude Code & Codex Session Widgets | Incremental local log scanner, `serde_json`, `TelemetrySlowTick`, Studio **AI & Coding** presets |
 | [dev-power-pack-and-audio-switcher.md](./dev-power-pack-and-audio-switcher.md) | Audio Switcher, Dev Ports, Clipboard & GPU | Core Audio `IPolicyConfig`/`pactl`, `arboard`, loopback TCP port probe, `nvml-wrapper` Watts/Fan |
+| [obs-and-docker-controls.md](./obs-and-docker-controls.md) | OBS Studio & Docker Container Controls | Local `obs-websocket` v5 (`tokio-tungstenite`), `sha2` auth, direct `docker ps`/start/stop CLI |

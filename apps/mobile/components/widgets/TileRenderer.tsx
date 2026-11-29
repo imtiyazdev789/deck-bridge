@@ -171,6 +171,10 @@ function resolveTileIcon(
       return <Globe size={size} color={color} />;
     case "clipboard_snippet":
       return <Copy size={size} color={color} />;
+    case "obs_controller":
+      return <Video size={size} color={color} />;
+    case "docker_monitor":
+      return <Terminal size={size} color={color} />;
     case "battery_health":
       return <Battery size={size} color={color} />;
     default:
@@ -1408,6 +1412,295 @@ const PortHeaderPill = React.memo(({ theme }: { theme: AppThemeColors }) => {
   );
 });
 
+const ObsControllerCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const obs = useTelemetryStore((s) => s.obs);
+    const connected = Boolean(obs?.connected);
+    const badgeLabel = !obs
+      ? "OFFLINE"
+      : !connected
+        ? "AUTH"
+        : obs.streaming
+          ? "LIVE"
+          : obs.recording
+            ? "REC"
+            : "READY";
+    const badgeBg =
+      obs?.streaming
+        ? theme.dangerBg
+        : obs?.recording
+          ? theme.warningBg
+          : connected
+            ? theme.successBg
+            : theme.pillBg;
+    const badgeColor =
+      obs?.streaming
+        ? theme.dangerText
+        : obs?.recording
+          ? theme.warning
+          : connected
+            ? theme.success
+            : theme.muted;
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: obs?.streaming ? theme.danger : theme.border },
+        ]}
+      >
+        <View
+          style={[
+            styles.accentRail,
+            { backgroundColor: obs?.streaming ? theme.danger : accent },
+          ]}
+        />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View style={[styles.statePill, { backgroundColor: badgeBg }]}>
+            <Text style={[styles.statePillText, { color: badgeColor }]}>{badgeLabel}</Text>
+          </View>
+        </View>
+
+        {!connected ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={2}>
+              {obs?.error ?? "Open OBS Studio (Tools -> WebSocket Server) on PC"}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.obsScenesRow}>
+              {(obs?.scenes ?? []).slice(0, 3).map((scene) => {
+                const active = obs?.current_scene === scene;
+                return (
+                  <Pressable
+                    key={scene}
+                    onPress={() =>
+                      void deckClient.invokeAction("system.obs_control", {
+                        kind: "obs_command",
+                        op: "set_scene",
+                        scene_name: scene,
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.obsSceneChip,
+                      {
+                        backgroundColor: active
+                          ? `${accent}28`
+                          : pressed
+                            ? theme.tilePressed
+                            : theme.pillBg,
+                        borderColor: active ? accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.obsSceneText,
+                        { color: active ? theme.text : theme.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {scene}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.obsActionsRow}>
+              <Pressable
+                onPress={() =>
+                  void deckClient.invokeAction("system.obs_control", {
+                    kind: "obs_command",
+                    op: "toggle_stream",
+                    scene_name: null,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.obsActionBtn,
+                  {
+                    backgroundColor: obs?.streaming
+                      ? theme.dangerBg
+                      : pressed
+                        ? theme.tilePressed
+                        : theme.pillBg,
+                    borderColor: obs?.streaming ? theme.danger : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.obsActionText,
+                    { color: obs?.streaming ? theme.dangerText : theme.textSecondary },
+                  ]}
+                >
+                  {obs?.streaming ? "Stop Stream" : "Stream"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  void deckClient.invokeAction("system.obs_control", {
+                    kind: "obs_command",
+                    op: "toggle_record",
+                    scene_name: null,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.obsActionBtn,
+                  {
+                    backgroundColor: obs?.recording
+                      ? theme.warningBg
+                      : pressed
+                        ? theme.tilePressed
+                        : theme.pillBg,
+                    borderColor: obs?.recording ? theme.warning : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.obsActionText,
+                    { color: obs?.recording ? theme.warning : theme.textSecondary },
+                  ]}
+                >
+                  {obs?.recording ? "Stop Rec" : "Record"}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </View>
+    );
+  },
+);
+
+const DockerMonitorCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const containers = useTelemetryStore((s) => s.dockerContainers);
+    const upCount = containers.filter((c) => c.state === "running").length;
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: theme.border },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View
+            style={[
+              styles.statePill,
+              { backgroundColor: upCount > 0 ? theme.successBg : theme.pillBg },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statePillText,
+                { color: upCount > 0 ? theme.success : theme.muted },
+              ]}
+            >
+              {upCount}/{containers.length} UP
+            </Text>
+          </View>
+        </View>
+
+        {containers.length === 0 ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+              No local containers found
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.audioChipsWrap}>
+            {containers.slice(0, 2).map((c) => {
+              const running = c.state === "running";
+              return (
+                <View key={c.id} style={styles.dockerRow}>
+                  <View
+                    style={[
+                      styles.portDot,
+                      { backgroundColor: running ? theme.success : theme.muted },
+                    ]}
+                  />
+                  <Text style={[styles.dockerName, { color: theme.text }]} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      void deckClient.invokeAction("system.docker_control", {
+                        kind: "docker_command",
+                        container_id: c.id,
+                        op: running ? "stop" : "start",
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.dockerActionBtn,
+                      {
+                        backgroundColor: running
+                          ? theme.dangerBg
+                          : pressed
+                            ? `${accent}30`
+                            : `${accent}20`,
+                        borderColor: running ? theme.dangerBorder : `${accent}66`,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dockerActionText,
+                        { color: running ? theme.dangerText : accent },
+                      ]}
+                    >
+                      {running ? "Stop" : "Start"}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
 export const TileRenderer = React.memo(
   ({
     tile,
@@ -1512,6 +1805,14 @@ export const TileRenderer = React.memo(
 
     if (tile.widget === "audio_output_switcher") {
       return <AudioOutputCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
+    }
+
+    if (tile.widget === "obs_controller") {
+      return <ObsControllerCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
+    }
+
+    if (tile.widget === "docker_monitor") {
+      return <DockerMonitorCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
     }
 
     if (tile.widget === "volume_slider") {
@@ -2422,5 +2723,57 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+  },
+  obsScenesRow: {
+    flexDirection: "row",
+    gap: 5,
+    alignItems: "center",
+  },
+  obsSceneChip: {
+    flex: 1,
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    alignItems: "center",
+  },
+  obsSceneText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+  },
+  obsActionsRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  obsActionBtn: {
+    flex: 1,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingVertical: 5,
+    alignItems: "center",
+  },
+  obsActionText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+  },
+  dockerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  dockerName: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  dockerActionBtn: {
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  dockerActionText: {
+    fontSize: 10,
+    fontWeight: "800",
   },
 });

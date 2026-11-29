@@ -210,6 +210,66 @@ export function SettingsView({
               </button>
             </div>
           </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 p-4 space-y-2.5 md:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-slate-900 dark:text-white">
+                OBS Studio & Docker Integrations
+              </span>
+              <div className="flex items-center gap-4">
+                <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={draft.obs_enabled ?? true}
+                    onChange={() => {
+                      const next = { ...draft, obs_enabled: !(draft.obs_enabled ?? true) };
+                      setDraft(next);
+                      void onSaveSettings(next);
+                    }}
+                    className="h-3.5 w-3.5 accent-purple-500"
+                  />
+                  OBS Control
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={draft.docker_enabled ?? true}
+                    onChange={() => {
+                      const next = { ...draft, docker_enabled: !(draft.docker_enabled ?? true) };
+                      setDraft(next);
+                      void onSaveSettings(next);
+                    }}
+                    className="h-3.5 w-3.5 accent-sky-500"
+                  />
+                  Docker Status
+                </label>
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <input
+                type="number"
+                value={draft.obs_ws_port ?? 4455}
+                onChange={(e) =>
+                  setDraft({ ...draft, obs_ws_port: Number(e.target.value) || 4455 })
+                }
+                placeholder="OBS Port (4455)"
+                className="rounded-lg border border-slate-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
+              <input
+                type="password"
+                value={draft.obs_ws_password ?? ""}
+                onChange={(e) => setDraft({ ...draft, obs_ws_password: e.target.value })}
+                placeholder="OBS WebSocket Password (optional)"
+                className="rounded-lg border border-slate-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
+              <button
+                onClick={() => void onSaveSettings(draft)}
+                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+              >
+                Save Integrations
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

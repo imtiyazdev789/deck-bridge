@@ -1,7 +1,7 @@
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use deckbridge_protocol::{
-    ActionDefinition, ActionKind, ActionParams, ActionTestResult, HapticKind,
+    ActionDefinition, ActionKind, ActionParams, ActionTestResult, AppSettings, HapticKind,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::sync::RwLock;
@@ -9,7 +9,9 @@ use url::Url;
 
 use crate::{
     adapters::{PlatformAdapter, copy_to_system_clipboard},
+    docker::control_docker_container,
     error::{CoreError, CoreResult},
+    obs::send_obs_command,
 };
 
 const CRITICAL_PROCESS_NAMES: &[&str] = &[
@@ -38,14 +40,28 @@ pub struct ActionExecutionOutcome {
 pub struct ActionExecutor {
     adapter: Arc<dyn PlatformAdapter>,
     actions: RwLock<HashMap<String, ActionDefinition>>,
+    settings: Arc<RwLock<AppSettings>>,
 }
 
 impl ActionExecutor {
     pub fn new(adapter: Arc<dyn PlatformAdapter>, initial: Vec<ActionDefinition>) -> Self {
+        Self::with_settings(
+            adapter,
+            initial,
+            Arc::new(RwLock::new(AppSettings::default())),
+        )
+    }
+
+    pub fn with_settings(
+        adapter: Arc<dyn PlatformAdapter>,
+        initial: Vec<ActionDefinition>,
+        settings: Arc<RwLock<AppSettings>>,
+    ) -> Self {
         let map = initial.into_iter().map(|a| (a.id.clone(), a)).collect();
         Self {
             adapter,
             actions: RwLock::new(map),
+            settings,
         }
     }
 
@@ -83,6 +99,54 @@ impl ActionExecutor {
                 .cloned()
                 .ok_or_else(|| CoreError::ActionNotFound(action_id.to_string()))?
         };
+
+        if matches!(def.kind, ActionKind::ObsControl) {
+            let (op, scene_name) = match params {
+                Some(ActionParams::ObsCommand { op, scene_name }) => (op, scene_name),
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "ObsControl requires ObsCommand { op, scene_name }".to_string(),
+                    ));
+                }
+            };
+            let (obs_enabled, obs_port, obs_password) = {
+                let s = self.settings.read().await;
+                (s.obs_enabled, s.obs_ws_port, s.obs_ws_password.clone())
+            };
+            if !obs_enabled {
+                return Err(CoreError::Adapter(
+                    "OBS Studio integration is disabled in Settings".to_string(),
+                ));
+            }
+            let message = send_obs_command(obs_port, &obs_password, op, scene_name).await?;
+            return Ok(ActionExecutionOutcome {
+                message,
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            });
+        }
+
+        if matches!(def.kind, ActionKind::DockerControl) {
+            let (container_id, op) = match params {
+                Some(ActionParams::DockerCommand { container_id, op }) => (container_id, op),
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "DockerControl requires DockerCommand { container_id, op }".to_string(),
+                    ));
+                }
+            };
+            let message =
+                tokio::task::spawn_blocking(move || control_docker_container(&container_id, op))
+                    .await
+                    .map_err(|e| CoreError::Adapter(format!("docker worker panicked: {e}")))??;
+            return Ok(ActionExecutionOutcome {
+                message,
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            });
+        }
 
         let adapter = Arc::clone(&self.adapter);
         tokio::task::spawn_blocking(move || execute_sync(&*adapter, &def, params))
@@ -257,6 +321,9 @@ fn execute_sync(
                 toggle_state: None,
             })
         }
+        ActionKind::ObsControl | ActionKind::DockerControl => Err(CoreError::Adapter(
+            "Async integration action must run through ActionExecutor::execute".to_string(),
+        )),
         ActionKind::ProcessKillCapability => {
             let pid = match params {
                 Some(ActionParams::ProcessKill { pid }) => pid,
