@@ -10,6 +10,7 @@ import type {
   ThemeMode,
 } from "@deckbridge/protocol";
 import { commands, events } from "./lib/bindings";
+import { DesktopSplash } from "./components/DesktopSplash";
 import { PairingModal } from "./components/PairingModal";
 import { ConnectView } from "./views/ConnectView";
 import { StudioView } from "./views/StudioView";
@@ -30,6 +31,27 @@ export default function App() {
   const [pairingModal, setPairingModal] = useState<PairingSessionInfo | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [splashMinDone, setSplashMinDone] = useState(false);
+  const [splashFading, setSplashFading] = useState(false);
+  const [splashVisible, setSplashVisible] = useState(true);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSplashMinDone(true), 1000);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!splashVisible || !snapshot || !splashMinDone || error) return;
+    setSplashFading(true);
+    const t = setTimeout(() => setSplashVisible(false), 300);
+    return () => clearTimeout(t);
+  }, [splashVisible, snapshot, splashMinDone, error]);
+
+  const skipSplash = () => {
+    if (!snapshot) return;
+    setSplashFading(true);
+    setTimeout(() => setSplashVisible(false), 180);
+  };
 
   const hydrate = useCallback(async () => {
     try {
@@ -92,11 +114,7 @@ export default function App() {
   }, [hydrate]);
 
   if (!snapshot) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-50 dark:bg-neutral-950 text-sm text-slate-500 dark:text-neutral-400">
-        {error ? `Initialization error: ${error}` : "Connecting to DeckBridge core..."}
-      </div>
-    );
+    return <DesktopSplash ready={false} fadingOut={false} error={error} onSkip={() => {}} />;
   }
 
   const navItems: { id: TabId; label: string; icon: typeof Wifi }[] = [
@@ -118,7 +136,15 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 dark:bg-neutral-950 dark:text-neutral-100 transition-colors">
+    <div className="relative flex h-screen bg-slate-50 text-slate-900 dark:bg-neutral-950 dark:text-neutral-100 transition-colors">
+      {splashVisible && (
+        <DesktopSplash
+          ready
+          fadingOut={splashFading}
+          error={error}
+          onSkip={skipSplash}
+        />
+      )}
       <aside className="flex w-56 shrink-0 flex-col justify-between border-r border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-4">
         <div>
           <div className="mb-6 flex items-center justify-between px-2">
@@ -130,7 +156,7 @@ export default function App() {
               />
               <div>
                 <div className="text-sm font-semibold text-slate-900 dark:text-white">DeckBridge</div>
-                <div className="text-[11px] text-slate-400 dark:text-neutral-500">v2.0 Rust Core</div>
+                <div className="text-[11px] text-slate-400 dark:text-neutral-500">v2.0 Desktop</div>
               </div>
             </div>
             <button
