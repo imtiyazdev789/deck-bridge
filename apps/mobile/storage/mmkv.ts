@@ -23,7 +23,7 @@ export interface MobilePreferences {
 export const DEFAULT_PREFS: MobilePreferences = {
   themeMode: "dark",
   keepAwake: true,
-  autoNightClock: true,
+  autoNightClock: false,
   nightClockLuxThreshold: 12,
   dimBrightnessFloor: 0.04,
   thermalThrottleEnabled: true,

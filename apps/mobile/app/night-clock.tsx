@@ -18,8 +18,11 @@ export default function NightClockScreen() {
     let previousBrightness = 0.5;
     void (async () => {
       try {
-        previousBrightness = await Brightness.getBrightnessAsync();
-        await Brightness.setBrightnessAsync(Math.max(0.01, Math.min(0.25, dimFloor)));
+        const cur = await Brightness.getBrightnessAsync();
+        if (cur > 0.12) {
+          previousBrightness = cur;
+        }
+        await Brightness.setBrightnessAsync(Math.max(0.02, Math.min(0.25, dimFloor)));
       } catch {
         // Ignore if brightness permission missing.
       }
@@ -37,17 +40,27 @@ export default function NightClockScreen() {
     return () => {
       clearInterval(clockTimer);
       clearInterval(shiftTimer);
-      void Brightness.setBrightnessAsync(previousBrightness).catch(() => {});
+      void Brightness.setBrightnessAsync(Math.max(0.2, previousBrightness)).catch(() => {});
     };
   }, [dimFloor]);
+
+  const handleDismiss = () => {
+    useHealthStore.getState().dismissNightClock(5 * 60_000);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/deck");
+    }
+  };
 
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const dateStr = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   const isLive = status === "connected";
 
   return (
-    <Pressable style={styles.root} onPress={() => router.back()}>
+    <Pressable style={styles.root} onPress={handleDismiss}>
       <View
+        pointerEvents="none"
         style={{
           transform: [{ translateX: shift.x }, { translateY: shift.y }],
           alignItems: "center",
@@ -58,7 +71,7 @@ export default function NightClockScreen() {
           <View
             style={[
               styles.dot,
-              { backgroundColor: isLive ? "#14532D" : "#3F3F46" },
+              { backgroundColor: isLive ? "#22C55E" : "#52525B" },
             ]}
           />
           <Text style={styles.meta}>
@@ -74,12 +87,13 @@ export default function NightClockScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    width: "100%",
     backgroundColor: "#000000",
     justifyContent: "center",
     alignItems: "center",
   },
   clock: {
-    color: "#3F3F46",
+    color: "#71717A",
     fontSize: 88,
     fontWeight: "200",
     letterSpacing: 4,
@@ -97,13 +111,14 @@ const styles = StyleSheet.create({
     borderRadius: 99,
   },
   meta: {
-    color: "#27272A",
+    color: "#52525B",
     fontSize: 13,
     fontWeight: "600",
   },
   hint: {
-    color: "#18181B",
-    fontSize: 11,
+    color: "#52525B",
+    fontSize: 12,
+    fontWeight: "600",
     marginTop: 22,
   },
 });

@@ -168,6 +168,7 @@ interface HealthState {
   tempCelsius: number | null;
   thermalStatus: AndroidThermalStatus | null;
   ambientLux: number | null;
+  nightClockCooldownUntil: number;
   setDeviceHealth: (h: {
     batteryPct: number;
     isCharging: boolean;
@@ -175,6 +176,7 @@ interface HealthState {
     thermalStatus: AndroidThermalStatus | null;
   }) => void;
   setAmbientLux: (lux: number) => void;
+  dismissNightClock: (cooldownMs?: number) => void;
 }
 
 export const useHealthStore = create<HealthState>((set) => ({
@@ -183,8 +185,11 @@ export const useHealthStore = create<HealthState>((set) => ({
   tempCelsius: null,
   thermalStatus: null,
   ambientLux: null,
+  nightClockCooldownUntil: 0,
   setDeviceHealth: (h) => set(h),
   setAmbientLux: (ambientLux) => set({ ambientLux }),
+  dismissNightClock: (cooldownMs = 5 * 60_000) =>
+    set({ nightClockCooldownUntil: Date.now() + cooldownMs }),
 }));
 
 export interface ActiveApprovalPrompt {

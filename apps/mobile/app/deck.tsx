@@ -13,7 +13,7 @@ import {
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { LightSensor } from "expo-sensors";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Battery,
@@ -48,6 +48,9 @@ const KEEP_AWAKE_TAG = "deck-screen";
 
 export default function DeckScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isDeckVisibleRef = useRef(pathname === "/deck");
+  isDeckVisibleRef.current = pathname === "/deck";
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const theme = useAppTheme();
@@ -125,11 +128,17 @@ export default function DeckScreen() {
     let lowLuxSince: number | null = null;
     LightSensor.setUpdateInterval(1500);
     const sub = LightSensor.addListener(({ illuminance }) => {
-      useHealthStore.getState().setAmbientLux(illuminance);
+      const healthState = useHealthStore.getState();
+      healthState.setAmbientLux(illuminance);
+      if (!isDeckVisibleRef.current || Date.now() < healthState.nightClockCooldownUntil) {
+        lowLuxSince = null;
+        return;
+      }
       if (illuminance < prefs.nightClockLuxThreshold) {
         if (lowLuxSince === null) lowLuxSince = Date.now();
-        else if (Date.now() - lowLuxSince >= 6000) {
-          router.push("/night-clock");
+        else if (Date.now() - lowLuxSince >= 8000) {
+          lowLuxSince = null;
+          router.navigate("/night-clock");
         }
       } else {
         lowLuxSince = null;
