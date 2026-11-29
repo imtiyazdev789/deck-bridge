@@ -4,12 +4,41 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag version (e.g. v2.0.0)"
+        required: true
+        default: "v2.0.0"
 
 permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve and prepare draft release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
+              --draft \
+              --title "DeckBridge ${TAG}" \
+              --notes "Prebuilt Desktop installers (Windows, Linux, macOS) and standalone Android APK for DeckBridge ${TAG}."
+          fi
+
   publish-desktop:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +76,7 @@ jobs:
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and publish Tauri desktop bundles
+      - name: Build and upload Tauri desktop bundles
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,13 +84,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
-          tagName: "${{ github.ref_name }}"
-          releaseName: "DeckBridge ${{ github.ref_name }}"
+          tagName: "${{ needs.create-release.outputs.tag }}"
+          releaseName: "DeckBridge ${{ needs.create-release.outputs.tag }}"
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
 
   build-android-apk:
+    needs: create-release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -93,12 +123,31 @@ jobs:
         working-directory: apps/mobile/android
         run: ./gradlew assembleRelease
 
-      - name: Rename and upload APK artifact
+      - name: Rename and attach APK to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="${GITHUB_REF_NAME}"
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "deckbridge-android-${VERSION}.apk"
+          VERSION="${{ needs.create-release.outputs.tag }}"
+          APK_NAME="deckbridge-android-${VERSION}.apk"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
+          gh release upload "${VERSION}" "${APK_NAME}" --clobber
 
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
           path: deckbridge-android-*.apk
+
+  publish-release:
+    needs: [create-release, publish-desktop, build-android-apk]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Generate SHA256SUMS and publish release publicly
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.create-release.outputs.tag }}"
+          mkdir -p release-assets
+          gh release download "${TAG}" --dir release-assets
+          (cd release-assets && sha256sum * > ../SHA256SUMS.txt)
+          gh release upload "${TAG}" SHA256SUMS.txt --clobber
+          gh release edit "${TAG}" --draft=false --latest

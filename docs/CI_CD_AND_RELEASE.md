@@ -41,9 +41,14 @@ cargo check -p deckbridge-desktop
 
 ---
 
-## 2. Tagged Release Pipeline (`.github/workflows/release.yml`)
+## 2. Tagged & Manual Release Pipeline (`.github/workflows/release.yml`)
 
-Triggered on semantic version tags (`v*.*.*`).
+Triggered either on semantic version tag push (`git tag v2.0.0 && git push origin v2.0.0`) or manually via **Actions → Release → Run workflow** (`workflow_dispatch`). Uses only `GITHUB_TOKEN` by default so forks can publish releases with zero external secret setup.
+
+1. **`create-release`:** Creates the initial draft GitHub Release (`DeckBridge vX.Y.Z`) cleanly before parallel matrix runners start (preventing parallel release-creation races).
+2. **`publish-desktop`:** Builds `.msi`/`.exe`, `.deb`/`.AppImage`, and `.dmg` across OS runners and attaches them to the release.
+3. **`build-android-apk`:** Builds the standalone signed `deckbridge-android-vX.Y.Z.apk` (`expo prebuild --clean` + `assembleRelease`), attaches it directly to the GitHub Release, and keeps a backup job artifact.
+4. **`publish-release`:** Downloads all release assets, computes `SHA256SUMS.txt`, uploads checksums, and flips `--draft=false --latest` so the release becomes publicly downloadable at `releases/latest`.
 
 ### 2.1 Desktop Build Matrix (`tauri-apps/tauri-action`)
 
@@ -60,7 +65,7 @@ Triggered on semantic version tags (`v*.*.*`).
   ```
 * Store public key in `apps/desktop/src-tauri/tauri.conf.json` under `plugins.updater.pubkey`, pointing `endpoints` to:
   ```text
-  https://github.com/<owner>/deckbridge/releases/latest/download/latest.json
+  https://github.com/imtiyazdev789/deck-bridge/releases/latest/download/latest.json
   ```
 * Store private key in GitHub Secrets:
   * `TAURI_SIGNING_PRIVATE_KEY`

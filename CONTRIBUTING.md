@@ -28,6 +28,15 @@ Thank you for contributing to DeckBridge!
    pnpm typecheck
    ```
 
+## Forking & Publishing Your Own Builds
+
+1. **Fork** this repository on GitHub (`imtiyazdev789/deck-bridge`).
+2. Customize Desktop (`apps/desktop/`), Mobile (`apps/mobile/`), or Rust core (`crates/`).
+3. If changing app identifiers for your own distribution:
+   * Desktop bundle ID / name: edit `apps/desktop/src-tauri/tauri.conf.json`.
+   * Android package ID: edit `expo.android.package` in `apps/mobile/app.json`, then run `cd apps/mobile && npx expo prebuild --platform android --clean`.
+4. Trigger your fork's public release with **Actions → Release → Run workflow** (or push a tag: `git tag v2.0.0 && git push origin v2.0.0`). GitHub builds all OS bundles and the standalone `.apk` automatically using `GITHUB_TOKEN`.
+
 ## Adding OS Adapters or Widgets
 
 * OS-specific capabilities live in `crates/deckbridge-core/src/adapters/` behind the `PlatformAdapter` trait.

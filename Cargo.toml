@@ -12,7 +12,7 @@ version = "2.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
-repository = "https://github.com/deckbridge/deckbridge"
+repository = "https://github.com/imtiyazdev789/deck-bridge"
 
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["ws", "macros"] }
