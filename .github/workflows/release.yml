@@ -121,6 +121,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Accept Android SDK licenses and install SDK packages
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -130,7 +132,7 @@ jobs:
           set +o pipefail
           yes | "${SDKMGR}" --licenses > /dev/null || true
           set -o pipefail
-          "${SDKMGR}" "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+          "${SDKMGR}" "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.1.12297006"
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
@@ -141,7 +143,21 @@ jobs:
 
       - name: Build Android Release APK
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease
+        env:
+          GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
+        run: |
+          INIT_SCRIPT="${GITHUB_WORKSPACE}/.github/gradle/ci-init.gradle"
+          for attempt in 1 2 3; do
+            echo "Gradle release build attempt ${attempt}/3..."
+            if ./gradlew assembleRelease --no-daemon --stacktrace --init-script "${INIT_SCRIPT}"; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Gradle build failed on attempt ${attempt}; retrying in 15s..."
+              sleep 15
+            fi
+          done
+          exit 1
 
       - name: Rename and attach APK to release
         env:
@@ -168,6 +184,7 @@ jobs:
           TAG="${{ needs.create-release.outputs.tag }}"
           mkdir -p release-assets
           gh release download "${TAG}" --dir release-assets
+          rm -f release-assets/SHA256SUMS.txt
           (cd release-assets && sha256sum * > ../SHA256SUMS.txt)
           gh release upload "${TAG}" SHA256SUMS.txt --clobber
           gh release edit "${TAG}" --draft=false --latest

@@ -1,0 +1,29 @@
+// CI-only Gradle init script to prioritize Gradle Plugin Portal and Google's Maven Central
+// mirror ahead of repo.maven.apache.org, preventing shared-runner HTTP 429/403 rate limits
+// during cold Android plugin and dependency resolution (including included builds).
+gradle.beforeSettings { settings ->
+  settings.pluginManagement {
+    repositories {
+      gradlePluginPortal()
+      maven {
+        name = "GoogleMavenCentralMirror"
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+      }
+      google()
+      mavenCentral()
+    }
+  }
+}
+
+gradle.projectsLoaded { g ->
+  g.rootProject.allprojects { proj ->
+    proj.repositories {
+      maven {
+        name = "GoogleMavenCentralMirror"
+        url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+      }
+      google()
+      mavenCentral()
+    }
+  }
+}
