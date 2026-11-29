@@ -25,6 +25,7 @@
 
 ## 3. How It Was Fixed
 
-1. **`.github/workflows/release.yml`:** Replaced `android-actions/setup-android@v3` with direct `$ANDROID_HOME` `sdkmanager` license acceptance and explicit SDK installation (`platform-tools`, `platforms;android-36`, `platforms;android-37`, `build-tools;37.0.0`, `ndk;27.1.12297006`).
-2. **Mobile Release Cleartext Support (`apps/mobile/app.json` & `AndroidManifest.xml`):** Enabled `usesCleartextTraffic: true` via `expo-build-properties`.
-3. **Full-Bleed Desktop & Tray Icons (`apps/desktop/src-tauri/icons/*`, `apps/desktop/public/{logo,favicon}.png`):** Regenerated a transparent-background rounded squircle 1024×1024 master emblem with cyan rim contrast, rebuilt all desktop `.ico`/`.icns`/`.png` sets via `pnpm --filter desktop tauri icon`, and added crisp `64×64` tray icons with clear green/amber/gray connection orbs.
+1. **`.github/workflows/release.yml`:** Replaced `android-actions/setup-android@v3` with direct `$ANDROID_HOME` `sdkmanager` license acceptance and explicit SDK installation (`platform-tools`, `platforms;android-36`, `platforms;android-37.0`, `build-tools;37.0.0`, `ndk;27.1.12297006` — using Google's exact `android-37.0` package path because `platforms;android-37` does not exist in `sdkmanager`).
+2. **Main-Only CI & Release Triggers (`.github/workflows/ci.yml`, `release.yml`):** Removed `pull_request` triggers from `ci.yml` and added a `main` ancestry check in `release.yml` so CI/CD only runs on commits/merges or releases from `main`.
+3. **Mobile Release Cleartext Support (`apps/mobile/app.json` & `AndroidManifest.xml`):** Enabled `usesCleartextTraffic: true` via `expo-build-properties`.
+4. **Full-Bleed Desktop & Tray Icons (`apps/desktop/src-tauri/icons/*`, `apps/desktop/public/{logo,favicon}.png`):** Regenerated a transparent-background rounded squircle 1024×1024 master emblem with cyan rim contrast, rebuilt all desktop `.ico`/`.icns`/`.png` sets via `pnpm --filter desktop tauri icon`, and added crisp `64×64` tray icons with clear green/amber/gray connection orbs.

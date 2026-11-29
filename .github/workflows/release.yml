@@ -16,11 +16,22 @@ permissions:
 
 jobs:
   create-release:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release commit belongs to main branch
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "Releases may only run from commits merged into main."
+            exit 1
+          fi
 
       - name: Resolve and prepare draft release
         id: meta
@@ -116,8 +127,10 @@ jobs:
           echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           SDKMGR="$(find "${SDK_ROOT}/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)"
+          set +o pipefail
           yes | "${SDKMGR}" --licenses > /dev/null || true
-          "${SDKMGR}" "platform-tools" "platforms;android-36" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+          set -o pipefail
+          "${SDKMGR}" "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
 
       - name: Install JS dependencies
         run: pnpm install --frozen-lockfile
