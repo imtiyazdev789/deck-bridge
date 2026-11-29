@@ -1,15 +1,17 @@
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use deckbridge_protocol::{
-    ActionDefinition, ActionKind, ActionParams, ActionTestResult, HapticKind,
+    ActionDefinition, ActionKind, ActionParams, ActionTestResult, AppSettings, HapticKind,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::sync::RwLock;
 use url::Url;
 
 use crate::{
-    adapters::PlatformAdapter,
+    adapters::{PlatformAdapter, copy_to_system_clipboard},
+    docker::control_docker_container,
     error::{CoreError, CoreResult},
+    obs::send_obs_command,
 };
 
 const CRITICAL_PROCESS_NAMES: &[&str] = &[
@@ -38,14 +40,28 @@ pub struct ActionExecutionOutcome {
 pub struct ActionExecutor {
     adapter: Arc<dyn PlatformAdapter>,
     actions: RwLock<HashMap<String, ActionDefinition>>,
+    settings: Arc<RwLock<AppSettings>>,
 }
 
 impl ActionExecutor {
     pub fn new(adapter: Arc<dyn PlatformAdapter>, initial: Vec<ActionDefinition>) -> Self {
+        Self::with_settings(
+            adapter,
+            initial,
+            Arc::new(RwLock::new(AppSettings::default())),
+        )
+    }
+
+    pub fn with_settings(
+        adapter: Arc<dyn PlatformAdapter>,
+        initial: Vec<ActionDefinition>,
+        settings: Arc<RwLock<AppSettings>>,
+    ) -> Self {
         let map = initial.into_iter().map(|a| (a.id.clone(), a)).collect();
         Self {
             adapter,
             actions: RwLock::new(map),
+            settings,
         }
     }
 
@@ -83,6 +99,54 @@ impl ActionExecutor {
                 .cloned()
                 .ok_or_else(|| CoreError::ActionNotFound(action_id.to_string()))?
         };
+
+        if matches!(def.kind, ActionKind::ObsControl) {
+            let (op, scene_name) = match params {
+                Some(ActionParams::ObsCommand { op, scene_name }) => (op, scene_name),
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "ObsControl requires ObsCommand { op, scene_name }".to_string(),
+                    ));
+                }
+            };
+            let (obs_enabled, obs_port, obs_password) = {
+                let s = self.settings.read().await;
+                (s.obs_enabled, s.obs_ws_port, s.obs_ws_password.clone())
+            };
+            if !obs_enabled {
+                return Err(CoreError::Adapter(
+                    "OBS Studio integration is disabled in Settings".to_string(),
+                ));
+            }
+            let message = send_obs_command(obs_port, &obs_password, op, scene_name).await?;
+            return Ok(ActionExecutionOutcome {
+                message,
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            });
+        }
+
+        if matches!(def.kind, ActionKind::DockerControl) {
+            let (container_id, op) = match params {
+                Some(ActionParams::DockerCommand { container_id, op }) => (container_id, op),
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "DockerControl requires DockerCommand { container_id, op }".to_string(),
+                    ));
+                }
+            };
+            let message =
+                tokio::task::spawn_blocking(move || control_docker_container(&container_id, op))
+                    .await
+                    .map_err(|e| CoreError::Adapter(format!("docker worker panicked: {e}")))??;
+            return Ok(ActionExecutionOutcome {
+                message,
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            });
+        }
 
         let adapter = Arc::clone(&self.adapter);
         tokio::task::spawn_blocking(move || execute_sync(&*adapter, &def, params))
@@ -197,6 +261,69 @@ fn execute_sync(
                 toggle_state: None,
             })
         }
+        ActionKind::MediaSeek => {
+            let position_ms = match params {
+                Some(ActionParams::MediaSeek { position_ms }) => position_ms,
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "MediaSeek requires MediaSeek { position_ms }".to_string(),
+                    ));
+                }
+            };
+            adapter.seek_media(position_ms)?;
+            Ok(ActionExecutionOutcome {
+                message: "Seeked media".to_string(),
+                haptic: HapticKind::Light,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::AudioOutputSet => {
+            let device_id = match params {
+                Some(ActionParams::AudioOutputSet { device_id }) => device_id,
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "AudioOutputSet requires AudioOutputSet { device_id }".to_string(),
+                    ));
+                }
+            };
+            adapter.set_audio_output(&device_id)?;
+            Ok(ActionExecutionOutcome {
+                message: "Switched audio output".to_string(),
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::ClipboardCopy { text } => {
+            let payload = match params {
+                Some(ActionParams::ClipboardCopy { text: override_txt })
+                    if !override_txt.is_empty() =>
+                {
+                    override_txt
+                }
+                _ => text.clone(),
+            };
+            copy_to_system_clipboard(&payload)?;
+            Ok(ActionExecutionOutcome {
+                message: "Copied to PC clipboard".to_string(),
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::SystemLock => {
+            adapter.lock_workstation()?;
+            Ok(ActionExecutionOutcome {
+                message: "Locked PC".to_string(),
+                haptic: HapticKind::Medium,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::ObsControl | ActionKind::DockerControl => Err(CoreError::Adapter(
+            "Async integration action must run through ActionExecutor::execute".to_string(),
+        )),
         ActionKind::ProcessKillCapability => {
             let pid = match params {
                 Some(ActionParams::ProcessKill { pid }) => pid,
@@ -345,6 +472,21 @@ mod tests {
             Ok(true)
         }
         fn send_media_key(&self, _: deckbridge_protocol::MediaKeyKind) -> CoreResult<()> {
+            Ok(())
+        }
+        fn read_now_playing(&self) -> Option<deckbridge_protocol::NowPlayingState> {
+            None
+        }
+        fn seek_media(&self, _: u64) -> CoreResult<()> {
+            Ok(())
+        }
+        fn list_audio_outputs(&self) -> Vec<deckbridge_protocol::AudioOutputDevice> {
+            vec![]
+        }
+        fn set_audio_output(&self, _: &str) -> CoreResult<()> {
+            Ok(())
+        }
+        fn lock_workstation(&self) -> CoreResult<()> {
             Ok(())
         }
         fn launch_app(&self, _: &Path, _: &[String], _: Option<&Path>) -> CoreResult<()> {

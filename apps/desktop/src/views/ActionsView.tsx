@@ -7,6 +7,7 @@ import type {
   AppSettings,
   WebhookConfigView,
 } from "@deckbridge/protocol";
+import { alerts } from "../lib/alerts";
 
 interface ActionsViewProps {
   actions: ActionDefinition[];
@@ -30,10 +31,11 @@ export function ActionsView({
   onRegenerateWebhookSecret,
 }: ActionsViewProps) {
   const [label, setLabel] = useState("");
-  const [kindType, setKindType] = useState<"launch_app" | "launch_url" | "run_script">("launch_app");
+  const [kindType, setKindType] = useState<
+    "launch_app" | "launch_url" | "run_script" | "clipboard_copy"
+  >("launch_app");
   const [target, setTarget] = useState("");
   const [argsText, setArgsText] = useState("");
-  const [testBanner, setTestBanner] = useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,28 +49,30 @@ export function ActionsView({
     const def: ActionDefinition =
       kindType === "launch_url"
         ? { id, label: label.trim(), kind: { type: "launch_url", url: target.trim() } }
-        : kindType === "run_script"
-          ? {
-              id,
-              label: label.trim(),
-              kind: {
-                type: "run_script",
-                executable: target.trim(),
-                args,
-                working_dir: null,
-                report_exit_code: true,
-              },
-            }
-          : {
-              id,
-              label: label.trim(),
-              kind: {
-                type: "launch_app",
-                executable: target.trim(),
-                args,
-                working_dir: null,
-              },
-            };
+        : kindType === "clipboard_copy"
+          ? { id, label: label.trim(), kind: { type: "clipboard_copy", text: target } }
+          : kindType === "run_script"
+            ? {
+                id,
+                label: label.trim(),
+                kind: {
+                  type: "run_script",
+                  executable: target.trim(),
+                  args,
+                  working_dir: null,
+                  report_exit_code: true,
+                },
+              }
+            : {
+                id,
+                label: label.trim(),
+                kind: {
+                  type: "launch_app",
+                  executable: target.trim(),
+                  args,
+                  working_dir: null,
+                },
+              };
 
     await onUpsertAction(def);
     setLabel("");
@@ -77,8 +81,7 @@ export function ActionsView({
   };
 
   const runTest = async (id: string) => {
-    const res = await onTestAction(id);
-    setTestBanner(`${id}: ${res.ok ? "OK" : "Error"} — ${res.message}`);
+    await onTestAction(id);
   };
 
   const curlSnippet = `curl -X POST http://127.0.0.1:${webhook.port}/hook/approval -H "Content-Type: application/json" -H "X-DeckBridge-Secret: ${webhook.secret}" -d "{\\"source\\":\\"cli\\",\\"title\\":\\"Allow deployment?\\",\\"detail\\":\\"cargo test --workspace\\"}"`;
@@ -95,12 +98,6 @@ export function ActionsView({
           </p>
         </div>
 
-        {testBanner && (
-          <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-700 dark:text-sky-300">
-            {testBanner}
-          </div>
-        )}
-
         <form onSubmit={(e) => void handleCreate(e)} className="grid gap-3 md:grid-cols-4">
           <input
             placeholder="Action Name (e.g. Open VS Code)"
@@ -111,16 +108,25 @@ export function ActionsView({
           <select
             value={kindType}
             onChange={(e) =>
-              setKindType(e.target.value as "launch_app" | "launch_url" | "run_script")
+              setKindType(
+                e.target.value as "launch_app" | "launch_url" | "run_script" | "clipboard_copy",
+              )
             }
             className="rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
           >
             <option value="launch_app">Desktop Application</option>
             <option value="launch_url">HTTPS URL</option>
             <option value="run_script">Local Script</option>
+            <option value="clipboard_copy">Clipboard Snippet</option>
           </select>
           <input
-            placeholder={kindType === "launch_url" ? "https://localhost:3000" : "Executable path"}
+            placeholder={
+              kindType === "launch_url"
+                ? "https://localhost:3000"
+                : kindType === "clipboard_copy"
+                  ? "Text or command to copy to PC"
+                  : "Executable path"
+            }
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             className="rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
@@ -130,7 +136,7 @@ export function ActionsView({
               placeholder="Fixed args (optional)"
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
-              disabled={kindType === "launch_url"}
+              disabled={kindType === "launch_url" || kindType === "clipboard_copy"}
               className="flex-1 rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white disabled:opacity-40"
             />
             <button
@@ -208,7 +214,10 @@ export function ActionsView({
             {webhook.secret}
           </code>
           <button
-            onClick={() => void writeText(webhook.secret)}
+            onClick={() => {
+              void writeText(webhook.secret);
+              alerts.info("Webhook Secret Copied");
+            }}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-neutral-700 px-2.5 py-1 text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800"
           >
             <Copy className="h-3 w-3" />
@@ -227,7 +236,10 @@ export function ActionsView({
           <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-neutral-400">
             <span>Test Approval Request Snippet</span>
             <button
-              onClick={() => void writeText(curlSnippet)}
+              onClick={() => {
+                void writeText(curlSnippet);
+                alerts.info("Test Command Copied");
+              }}
               className="text-sky-600 dark:text-sky-400 hover:underline"
             >
               Copy curl

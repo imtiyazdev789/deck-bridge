@@ -15,7 +15,7 @@ import {
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { LightSensor } from "expo-sensors";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Battery,
@@ -25,7 +25,6 @@ import {
   RefreshCw,
   Settings,
   Wifi,
-  X,
 } from "lucide-react-native";
 import {
   addVolumePageListener,
@@ -40,6 +39,8 @@ import {
 import { deckClient } from "../services/deckClient";
 import { TileRenderer } from "../components/widgets/TileRenderer";
 import { ProcessKillerModal } from "../components/modals/ProcessKillerModal";
+import { MediaControlModal } from "../components/modals/MediaControlModal";
+import { QuickClipboardModal } from "../components/modals/QuickClipboardModal";
 import { BridgeMascot, type MascotMood } from "../components/BridgeMascot";
 import { DeskClockModal, MainClockPill } from "../components/ClockWidget";
 import { useAppTheme } from "../hooks/useAppTheme";
@@ -49,6 +50,9 @@ const KEEP_AWAKE_TAG = "deck-screen";
 
 export default function DeckScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isDeckVisibleRef = useRef(pathname === "/deck");
+  isDeckVisibleRef.current = pathname === "/deck";
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const theme = useAppTheme();
@@ -59,8 +63,7 @@ export default function DeckScreen() {
   const setActivePage = useDeckStore((s) => s.setActivePage);
   const stepPage = useDeckStore((s) => s.stepPage);
   const prefs = useDeckStore((s) => s.prefs);
-  const toast = useDeckStore((s) => s.toast);
-  const showToast = useDeckStore((s) => s.showToast);
+  const latestAlert = useDeckStore((s) => s.alerts[s.alerts.length - 1]);
 
   const status = useConnectionStore((s) => s.status);
   const rttMs = useConnectionStore((s) => s.rttMs);
@@ -71,12 +74,12 @@ export default function DeckScreen() {
   const gpuLoad = useTelemetryStore((s) => s.gpuLoadPct);
 
   const [procModalOpen, setProcModalOpen] = useState(false);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const [clipboardModalOpen, setClipboardModalOpen] = useState(false);
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const livePulse = useRef(new Animated.Value(0)).current;
-  const toastSlideY = useRef(new Animated.Value(-24)).current;
-  const toastOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (prefs.keepAwake) {
@@ -131,36 +134,21 @@ export default function DeckScreen() {
   }, [livePulse]);
 
   useEffect(() => {
-    if (!toast) return;
-    toastSlideY.setValue(-20);
-    toastOpacity.setValue(0);
-    Animated.parallel([
-      Animated.spring(toastSlideY, {
-        toValue: 0,
-        friction: 7,
-        tension: 120,
-        useNativeDriver: true,
-      }),
-      Animated.timing(toastOpacity, {
-        toValue: 1,
-        duration: 160,
-        useNativeDriver: true,
-      }),
-    ]).start();
-    const t = setTimeout(() => showToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast, showToast, toastSlideY, toastOpacity]);
-
-  useEffect(() => {
     if (!prefs.autoNightClock) return;
     let lowLuxSince: number | null = null;
     LightSensor.setUpdateInterval(1500);
     const sub = LightSensor.addListener(({ illuminance }) => {
-      useHealthStore.getState().setAmbientLux(illuminance);
+      const healthState = useHealthStore.getState();
+      healthState.setAmbientLux(illuminance);
+      if (!isDeckVisibleRef.current || Date.now() < healthState.nightClockCooldownUntil) {
+        lowLuxSince = null;
+        return;
+      }
       if (illuminance < prefs.nightClockLuxThreshold) {
         if (lowLuxSince === null) lowLuxSince = Date.now();
-        else if (Date.now() - lowLuxSince >= 6000) {
-          router.push("/night-clock");
+        else if (Date.now() - lowLuxSince >= 8000) {
+          lowLuxSince = null;
+          router.navigate("/night-clock");
         }
       } else {
         lowLuxSince = null;
@@ -232,20 +220,11 @@ export default function DeckScreen() {
         ? "muted"
         : cpuLoad >= 80 || (gpuLoad ?? 0) >= 85
           ? "hot"
-          : toast?.level === "success"
+          : latestAlert?.level === "success"
             ? "happy"
             : "live";
 
   const isWide = width >= 660;
-
-  const toastBorderColor =
-    toast?.level === "error"
-      ? theme.danger
-      : toast?.level === "warning"
-        ? theme.warning
-        : toast?.level === "success"
-          ? theme.success
-          : theme.accent;
 
   return (
     <View
@@ -402,36 +381,6 @@ export default function DeckScreen() {
         </View>
       </View>
 
-      {toast && (
-        <Animated.View
-          style={[
-            styles.toastWrap,
-            {
-              opacity: toastOpacity,
-              transform: [{ translateY: toastSlideY }],
-            },
-          ]}
-        >
-          <Pressable
-            onPress={() => showToast(null)}
-            style={[
-              styles.toastBanner,
-              {
-                backgroundColor: theme.cardElevated,
-                borderColor: toastBorderColor,
-              },
-            ]}
-          >
-            <View style={[styles.toastAccent, { backgroundColor: toastBorderColor }]} />
-            <View style={styles.toastTextWrap}>
-              <Text style={[styles.toastTitle, { color: theme.text }]}>{toast.title}</Text>
-              <Text style={[styles.toastBody, { color: theme.textSecondary }]}>{toast.body}</Text>
-            </View>
-            <X size={14} color={theme.muted} />
-          </Pressable>
-        </Animated.View>
-      )}
-
       <View style={styles.pagerFrame} onLayout={handleGridLayout}>
         {pages.length === 0 ? (
           <View
@@ -516,6 +465,8 @@ export default function DeckScreen() {
                           tile={tile}
                           onOpenProcessKiller={() => setProcModalOpen(true)}
                           onOpenNightClock={() => router.push("/night-clock")}
+                          onOpenMediaControls={() => setMediaModalOpen(true)}
+                          onOpenClipboardModal={() => setClipboardModalOpen(true)}
                         />
                       </View>
                     );
@@ -530,6 +481,16 @@ export default function DeckScreen() {
       <ProcessKillerModal
         visible={procModalOpen}
         onClose={() => setProcModalOpen(false)}
+      />
+
+      <MediaControlModal
+        visible={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
+      />
+
+      <QuickClipboardModal
+        visible={clipboardModalOpen}
+        onClose={() => setClipboardModalOpen(false)}
       />
 
       <DeskClockModal
@@ -645,39 +606,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: "center",
     alignItems: "center",
-  },
-  toastWrap: {
-    position: "absolute",
-    top: 52,
-    alignSelf: "center",
-    zIndex: 40,
-    maxWidth: "82%",
-  },
-  toastBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingRight: 12,
-    paddingVertical: 9,
-    overflow: "hidden",
-  },
-  toastAccent: {
-    width: 4,
-    alignSelf: "stretch",
-  },
-  toastTextWrap: {
-    flexShrink: 1,
-    paddingLeft: 2,
-  },
-  toastTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  toastBody: {
-    fontSize: 11,
-    marginTop: 1,
   },
   pagerFrame: {
     flex: 1,

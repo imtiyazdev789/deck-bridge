@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApprovalModal } from "../components/modals/ApprovalModal";
+import { AlertCenterOverlay } from "../components/AlertCenterOverlay";
 import { useAppTheme } from "../hooks/useAppTheme";
 
 export default function RootLayout() {
@@ -19,6 +20,7 @@ export default function RootLayout() {
             animation: "fade",
           }}
         />
+        <AlertCenterOverlay />
         <ApprovalModal />
       </View>
     </SafeAreaProvider>

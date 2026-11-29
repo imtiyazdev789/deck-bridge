@@ -1,23 +1,41 @@
-use std::path::Path;
-
-use deckbridge_protocol::MediaKeyKind;
-use url::Url;
-use windows::Win32::{
-    Media::Audio::{
-        DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
-        EDataFlow, ERole, Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator,
-        MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
-    },
-    System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-    },
-    UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
-        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
-    },
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::{PlatformAdapter, ScriptRunResult, run_direct_script, spawn_detached_direct};
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
+use url::Url;
+use windows::{
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    },
+    Win32::{
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Media::Audio::{
+            DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
+            EDataFlow, ERole, Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator,
+            MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
+        },
+        System::{
+            Com::{
+                CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+                CoUninitialize, STGM_READ, StructuredStorage::PropVariantToBSTR,
+            },
+            Shutdown::LockWorkStation,
+        },
+        UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+            VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+        },
+    },
+    core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Interface, PCWSTR},
+};
+
+use super::{
+    PlatformAdapter, ScriptRunResult, friendly_media_source, run_direct_script,
+    spawn_detached_direct,
+};
 use crate::error::{CoreError, CoreResult};
 
 pub struct WindowsAdapter;
@@ -232,6 +250,191 @@ impl PlatformAdapter for WindowsAdapter {
         send_vk(vk)
     }
 
+    fn read_now_playing(&self) -> Option<NowPlayingState> {
+        const WINDOWS_TO_UNIX_EPOCH_100NS: i64 = 116_444_736_000_000_000;
+
+        let _com = ComScope::enter().ok()?;
+        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .ok()?
+            .get()
+            .ok()?;
+        let session = manager.GetCurrentSession().ok()?;
+
+        let playback_info = session.GetPlaybackInfo().ok()?;
+        let status = playback_info.PlaybackStatus().ok()?;
+        if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Closed {
+            return None;
+        }
+        let playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        let can_seek = playback_info
+            .Controls()
+            .and_then(|c| c.IsPlaybackPositionEnabled())
+            .unwrap_or(false);
+
+        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let title = props.Title().map(|s| s.to_string()).unwrap_or_default();
+        if title.trim().is_empty() {
+            return None;
+        }
+        let artist_raw = props.Artist().map(|s| s.to_string()).unwrap_or_default();
+        let artist = if artist_raw.trim().is_empty() {
+            None
+        } else {
+            Some(artist_raw.trim().to_string())
+        };
+
+        let source_raw = session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let source_app = friendly_media_source(&source_raw);
+
+        let timeline = session.GetTimelineProperties().ok();
+        let (position_ms, duration_ms) = if let Some(tl) = timeline {
+            let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
+            let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
+            let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+            let duration_ms = ((end - start).max(0) / 10_000) as u64;
+            let mut pos_ms = ((pos - start).max(0) / 10_000) as u64;
+
+            if playing
+                && let Ok(updated) = tl.LastUpdatedTime()
+                && updated.UniversalTime > 0
+                && let Ok(since_epoch) = SystemTime::now().duration_since(UNIX_EPOCH)
+            {
+                let now_100ns = (since_epoch.as_millis() as i64)
+                    .saturating_mul(10_000)
+                    .saturating_add(WINDOWS_TO_UNIX_EPOCH_100NS);
+                let delta_ms = (now_100ns - updated.UniversalTime).max(0) as u64 / 10_000;
+                // Only apply reasonable drift deltas (< 12 hours) to avoid clock-jump anomalies.
+                if delta_ms < 43_200_000 {
+                    pos_ms = pos_ms.saturating_add(delta_ms);
+                }
+            }
+
+            if duration_ms > 0 {
+                pos_ms = pos_ms.min(duration_ms);
+            }
+            (pos_ms, duration_ms)
+        } else {
+            (0, 0)
+        };
+
+        Some(NowPlayingState {
+            title: title.trim().to_string(),
+            artist,
+            source_app,
+            playing,
+            position_ms,
+            duration_ms,
+            can_seek: can_seek && duration_ms > 0,
+        })
+    }
+
+    fn seek_media(&self, position_ms: u64) -> CoreResult<()> {
+        let _com = ComScope::enter()?;
+        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .map_err(|e| CoreError::Adapter(format!("media session manager unavailable: {e}")))?
+            .get()
+            .map_err(|e| CoreError::Adapter(format!("media session lookup failed: {e}")))?;
+        let session = manager
+            .GetCurrentSession()
+            .map_err(|e| CoreError::Adapter(format!("no active media session: {e}")))?;
+
+        let ticks = i64::try_from(position_ms)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(10_000);
+        let applied = session
+            .TryChangePlaybackPositionAsync(ticks)
+            .map_err(|e| CoreError::Adapter(format!("seek rejected: {e}")))?
+            .get()
+            .map_err(|e| CoreError::Adapter(format!("seek failed: {e}")))?;
+        if !applied {
+            return Err(CoreError::Adapter(
+                "active player declined position seek".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice> {
+        let Ok(_com) = ComScope::enter() else {
+            return vec![];
+        };
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            (unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) })
+        else {
+            return vec![];
+        };
+
+        let default_id = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
+            .ok()
+            .and_then(|dev| read_device_id(&dev));
+
+        let Ok(collection) =
+            (unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) })
+        else {
+            return vec![];
+        };
+        let Ok(count) = (unsafe { collection.GetCount() }) else {
+            return vec![];
+        };
+
+        let mut devices = Vec::with_capacity(count as usize);
+        for idx in 0..count {
+            let Ok(device) = (unsafe { collection.Item(idx) }) else {
+                continue;
+            };
+            let Some(id) = read_device_id(&device) else {
+                continue;
+            };
+            let name = read_device_friendly_name(&device).unwrap_or_else(|| "Speaker".to_string());
+            let is_default = default_id.as_deref() == Some(id.as_str());
+            devices.push(AudioOutputDevice {
+                id,
+                name,
+                is_default,
+            });
+        }
+        devices
+    }
+
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()> {
+        if device_id.trim().is_empty() {
+            return Err(CoreError::ActionValidation(
+                "Audio output device_id cannot be empty".to_string(),
+            ));
+        }
+        let _com = ComScope::enter()?;
+        let policy: PolicyConfig = unsafe {
+            CoCreateInstance(&CPOLICY_CONFIG_CLSID, None, CLSCTX_ALL)
+        }
+        .map_err(|e| CoreError::Adapter(format!("Audio policy service unavailable: {e}")))?;
+
+        let wide_id = HSTRING::from(device_id);
+        let roles: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
+        for role in roles {
+            let hr = unsafe {
+                (Interface::vtable(&policy).set_default_endpoint)(
+                    Interface::as_raw(&policy),
+                    PCWSTR(wide_id.as_ptr()),
+                    role,
+                )
+            };
+            if hr.is_err() {
+                return Err(CoreError::Adapter(format!(
+                    "Failed to switch default audio device: {hr:?}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn lock_workstation(&self) -> CoreResult<()> {
+        unsafe { LockWorkStation() }
+            .map_err(|e| CoreError::Adapter(format!("LockWorkStation failed: {e}")))
+    }
+
     fn launch_app(&self, exe: &Path, args: &[String], cwd: Option<&Path>) -> CoreResult<()> {
         spawn_detached_direct(exe, args, cwd)
     }
@@ -248,5 +451,49 @@ impl PlatformAdapter for WindowsAdapter {
         cwd: Option<&Path>,
     ) -> CoreResult<ScriptRunResult> {
         run_direct_script(exe, args, cwd)
+    }
+}
+
+const CPOLICY_CONFIG_CLSID: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+#[repr(transparent)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PolicyConfig(IUnknown);
+
+#[repr(C)]
+struct PolicyConfigVtbl {
+    base__: IUnknown_Vtbl,
+    _reserved: [*const core::ffi::c_void; 10],
+    set_default_endpoint:
+        unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, ERole) -> HRESULT,
+    _set_endpoint_visibility: *const core::ffi::c_void,
+}
+
+unsafe impl Interface for PolicyConfig {
+    type Vtable = PolicyConfigVtbl;
+    const IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+}
+
+impl windows::core::RuntimeType for PolicyConfig {
+    const SIGNATURE: windows::core::imp::ConstBuffer =
+        windows::core::imp::ConstBuffer::from_slice(b"interface(IPolicyConfig)");
+}
+
+fn read_device_id(device: &IMMDevice) -> Option<String> {
+    let pwstr = unsafe { device.GetId() }.ok()?;
+    let id = unsafe { pwstr.to_string() }.ok();
+    unsafe { CoTaskMemFree(Some(pwstr.0.cast())) };
+    id
+}
+
+fn read_device_friendly_name(device: &IMMDevice) -> Option<String> {
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
+    let prop = unsafe { store.GetValue(&PKEY_Device_FriendlyName) }.ok()?;
+    let bstr = unsafe { PropVariantToBSTR(&prop) }.ok()?;
+    let text = bstr.to_string();
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
     }
 }

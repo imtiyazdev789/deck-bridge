@@ -1,10 +1,13 @@
 pub mod actions;
 pub mod adapters;
+pub mod ai_monitor;
 pub mod auth;
 pub mod diagnostics;
 pub mod discovery;
+pub mod docker;
 pub mod error;
 pub mod hooks;
+pub mod obs;
 pub mod server;
 pub mod telemetry;
 
@@ -87,17 +90,22 @@ impl CoreEngine {
         let (events_tx, _) = broadcast::channel(128);
         let secret = webhook_secret.unwrap_or_else(generate_webhook_secret);
 
+        let settings_store = Arc::new(RwLock::new(settings));
         Self {
             host_name,
             identity,
-            settings: Arc::new(RwLock::new(settings)),
+            settings: Arc::clone(&settings_store),
             pairing: Arc::new(Mutex::new(PairingManager::default())),
             paired_devices: Arc::new(RwLock::new(paired_map)),
             committed_layout: Arc::new(RwLock::new(layout.unwrap_or_else(default_deck_layout))),
             draft_layout: Arc::new(RwLock::new(None)),
             tile_states: Arc::new(RwLock::new(HashMap::new())),
-            actions: Arc::new(ActionExecutor::new(adapter, action_list)),
-            telemetry: TelemetryHub::new(),
+            actions: Arc::new(ActionExecutor::with_settings(
+                Arc::clone(&adapter),
+                action_list,
+                Arc::clone(&settings_store),
+            )),
+            telemetry: TelemetryHub::with_deps(adapter, settings_store),
             hub: Arc::new(ConnectionHub::default()),
             approvals: Arc::new(PendingApprovals::default()),
             webhook_secret: Arc::new(RwLock::new(secret)),

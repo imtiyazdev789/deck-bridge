@@ -1,9 +1,12 @@
 use std::{path::Path, process::Command};
 
-use deckbridge_protocol::MediaKeyKind;
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 
-use super::{PlatformAdapter, ScriptRunResult, run_direct_script, spawn_detached_direct};
+use super::{
+    PlatformAdapter, ScriptRunResult, friendly_media_source, run_direct_script,
+    spawn_detached_direct,
+};
 use crate::error::{CoreError, CoreResult};
 
 pub struct LinuxAdapter;
@@ -95,6 +98,101 @@ impl PlatformAdapter for LinuxAdapter {
             MediaKeyKind::Stop => "stop",
         };
         run_cmd("playerctl", &[arg])?;
+        Ok(())
+    }
+
+    fn read_now_playing(&self) -> Option<NowPlayingState> {
+        let out = run_cmd(
+            "playerctl",
+            &[
+                "metadata",
+                "--format",
+                "{{status}}\t{{playerName}}\t{{title}}\t{{artist}}\t{{position}}\t{{mpris:length}}",
+            ],
+        )
+        .ok()?;
+        let line = out.lines().next()?.trim_end();
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 6 {
+            return None;
+        }
+        let status = parts[0].trim();
+        let title = parts[2].trim();
+        if status.eq_ignore_ascii_case("Stopped") || title.is_empty() {
+            return None;
+        }
+        let source_app = friendly_media_source(parts[1]);
+        let artist_raw = parts[3].trim();
+        let artist = if artist_raw.is_empty() {
+            None
+        } else {
+            Some(artist_raw.to_string())
+        };
+        let pos_us = parts[4].trim().parse::<u64>().unwrap_or(0);
+        let len_us = parts[5].trim().parse::<u64>().unwrap_or(0);
+        let duration_ms = len_us / 1000;
+        let position_ms = if duration_ms > 0 {
+            (pos_us / 1000).min(duration_ms)
+        } else {
+            pos_us / 1000
+        };
+        Some(NowPlayingState {
+            title: title.to_string(),
+            artist,
+            source_app,
+            playing: status.eq_ignore_ascii_case("Playing"),
+            position_ms,
+            duration_ms,
+            can_seek: duration_ms > 0,
+        })
+    }
+
+    fn seek_media(&self, position_ms: u64) -> CoreResult<()> {
+        let secs = format!("{:.3}", position_ms as f64 / 1000.0);
+        run_cmd("playerctl", &["position", &secs])?;
+        Ok(())
+    }
+
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice> {
+        let default_sink = run_cmd("pactl", &["get-default-sink"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let Ok(out) = run_cmd("pactl", &["list", "short", "sinks"]) else {
+            return vec![];
+        };
+        out.lines()
+            .filter_map(|line| {
+                let mut cols = line.split_whitespace();
+                let _idx = cols.next()?;
+                let id = cols.next()?.trim();
+                if id.is_empty() {
+                    return None;
+                }
+                let friendly = id
+                    .strip_prefix("alsa_output.")
+                    .unwrap_or(id)
+                    .replace(['.', '_'], " ");
+                Some(AudioOutputDevice {
+                    id: id.to_string(),
+                    name: friendly,
+                    is_default: id == default_sink,
+                })
+            })
+            .collect()
+    }
+
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()> {
+        if device_id.trim().is_empty() {
+            return Err(CoreError::ActionValidation(
+                "Audio output device_id cannot be empty".to_string(),
+            ));
+        }
+        run_cmd("pactl", &["set-default-sink", device_id])?;
+        Ok(())
+    }
+
+    fn lock_workstation(&self) -> CoreResult<()> {
+        run_cmd("loginctl", &["lock-session"])?;
         Ok(())
     }
 

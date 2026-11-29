@@ -68,8 +68,12 @@ pub enum ServerMessage {
         ram_total_mb: u32,
         gpu_load_pct: Option<f32>,
         gpu_vram_used_mb: Option<u32>,
+        gpu_vram_total_mb: Option<u32>,
+        gpu_power_watts: Option<f32>,
+        gpu_fan_pct: Option<u32>,
         net_rx_kbps: u32,
         net_tx_kbps: u32,
+        media: Option<NowPlayingState>,
     },
     TelemetrySlowTick {
         #[specta(type = specta_typescript::Number)]
@@ -77,6 +81,11 @@ pub enum ServerMessage {
         gpu_temp_c: Option<f32>,
         disks: Vec<DiskUsage>,
         top_processes: Vec<ProcessSummary>,
+        ai_usage: Vec<AiUsageSummary>,
+        audio_outputs: Vec<AudioOutputDevice>,
+        dev_ports: Vec<PortStatus>,
+        obs: Option<ObsStatus>,
+        docker_containers: Vec<DockerContainerInfo>,
     },
     ActionResult {
         request_id: String,
@@ -148,6 +157,100 @@ pub struct ProcessSummary {
     #[specta(type = specta_typescript::Number)]
     pub cpu_pct: f32,
     pub ram_mb: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct NowPlayingState {
+    pub title: String,
+    pub artist: Option<String>,
+    pub source_app: String,
+    pub playing: bool,
+    #[specta(type = specta_typescript::Number)]
+    pub position_ms: u64,
+    #[specta(type = specta_typescript::Number)]
+    pub duration_ms: u64,
+    pub can_seek: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AiToolKind {
+    ClaudeCode,
+    Codex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AiSessionStatus {
+    Unavailable,
+    Idle,
+    Active,
+    RateLimited,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiUsageSummary {
+    pub tool: AiToolKind,
+    pub status: AiSessionStatus,
+    pub active_model: Option<String>,
+    #[specta(type = specta_typescript::Number)]
+    pub tokens_5h: u64,
+    #[specta(type = specta_typescript::Number)]
+    pub tokens_today: u64,
+    pub turns_5h: u32,
+    pub context_pct: Option<f32>,
+    pub rate_limit_pct: Option<f32>,
+    pub reset_hint: Option<String>,
+    pub last_activity_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AudioOutputDevice {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PortStatus {
+    pub port: u16,
+    pub label: String,
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ObsStatus {
+    pub connected: bool,
+    pub streaming: bool,
+    pub recording: bool,
+    pub current_scene: Option<String>,
+    pub scenes: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct DockerContainerInfo {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ObsOp {
+    SetScene,
+    ToggleStream,
+    ToggleRecord,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DockerOp {
+    Start,
+    Stop,
+    Restart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -223,6 +326,7 @@ pub enum WidgetKind {
     VolumeSlider,
     BrightnessSlider,
     MediaController,
+    NowPlaying,
     CpuGauge,
     RamGauge,
     GpuGauge,
@@ -236,6 +340,13 @@ pub enum WidgetKind {
     CompanionBot,
     SystemOverview,
     BatteryHealth,
+    ClaudeUsage,
+    CodexUsage,
+    AudioOutputSwitcher,
+    PortMonitor,
+    ClipboardSnippet,
+    ObsController,
+    DockerMonitor,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -249,11 +360,39 @@ pub struct TileState {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ActionParams {
-    VolumeSet { level_pct: u8 },
-    VolumeStep { delta_pct: i8 },
-    ProcessKill { pid: u32 },
-    SwitchScene { scene_name: String },
-    TimerCommand { op: TimerOp },
+    VolumeSet {
+        level_pct: u8,
+    },
+    VolumeStep {
+        delta_pct: i8,
+    },
+    MediaSeek {
+        #[specta(type = specta_typescript::Number)]
+        position_ms: u64,
+    },
+    AudioOutputSet {
+        device_id: String,
+    },
+    ClipboardCopy {
+        text: String,
+    },
+    ObsCommand {
+        op: ObsOp,
+        scene_name: Option<String>,
+    },
+    DockerCommand {
+        container_id: String,
+        op: DockerOp,
+    },
+    ProcessKill {
+        pid: u32,
+    },
+    SwitchScene {
+        scene_name: String,
+    },
+    TimerCommand {
+        op: TimerOp,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -284,6 +423,14 @@ pub enum ActionKind {
     MediaKey {
         key: MediaKeyKind,
     },
+    MediaSeek,
+    AudioOutputSet,
+    ClipboardCopy {
+        text: String,
+    },
+    SystemLock,
+    ObsControl,
+    DockerControl,
     ProcessKillCapability,
     LaunchApp {
         executable: String,
@@ -491,6 +638,28 @@ pub struct AppSettings {
     pub webhook_port: u16,
     #[serde(default)]
     pub theme: ThemeMode,
+    #[serde(default = "default_watched_ports")]
+    pub watched_ports: Vec<u16>,
+    #[serde(default = "default_true")]
+    pub obs_enabled: bool,
+    #[serde(default = "default_obs_port")]
+    pub obs_ws_port: u16,
+    #[serde(default)]
+    pub obs_ws_password: String,
+    #[serde(default = "default_true")]
+    pub docker_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_obs_port() -> u16 {
+    4455
+}
+
+pub fn default_watched_ports() -> Vec<u16> {
+    vec![3000, 5173, 8080, 8000, 8765, 5432, 6379]
 }
 
 impl Default for AppSettings {
@@ -508,6 +677,11 @@ impl Default for AppSettings {
             webhook_enabled: false,
             webhook_port: 8766,
             theme: ThemeMode::Dark,
+            watched_ports: default_watched_ports(),
+            obs_enabled: true,
+            obs_ws_port: default_obs_port(),
+            obs_ws_password: String::new(),
+            docker_enabled: true,
         }
     }
 }
@@ -757,6 +931,38 @@ pub fn default_actions() -> Vec<ActionDefinition> {
             kind: ActionKind::MediaKey {
                 key: MediaKeyKind::Previous,
             },
+        },
+        ActionDefinition {
+            id: "system.media_seek".to_string(),
+            label: "Seek Media Position".to_string(),
+            kind: ActionKind::MediaSeek,
+        },
+        ActionDefinition {
+            id: "system.audio_output_set".to_string(),
+            label: "Switch Audio Output".to_string(),
+            kind: ActionKind::AudioOutputSet,
+        },
+        ActionDefinition {
+            id: "system.clipboard_copy".to_string(),
+            label: "Copy to PC Clipboard".to_string(),
+            kind: ActionKind::ClipboardCopy {
+                text: String::new(),
+            },
+        },
+        ActionDefinition {
+            id: "system.lock_screen".to_string(),
+            label: "Lock Workstation".to_string(),
+            kind: ActionKind::SystemLock,
+        },
+        ActionDefinition {
+            id: "system.obs_control".to_string(),
+            label: "OBS Studio Control".to_string(),
+            kind: ActionKind::ObsControl,
+        },
+        ActionDefinition {
+            id: "system.docker_control".to_string(),
+            label: "Docker Container Control".to_string(),
+            kind: ActionKind::DockerControl,
         },
         ActionDefinition {
             id: "system.process_kill".to_string(),

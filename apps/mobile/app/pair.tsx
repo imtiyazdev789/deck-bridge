@@ -38,6 +38,7 @@ import { saveCredentials } from "../storage/auth";
 import { deckClient } from "../services/deckClient";
 import { useAppTheme } from "../hooks/useAppTheme";
 import { BridgeMascot } from "../components/BridgeMascot";
+import { mobileAlerts } from "../store/useDeckStore";
 
 type PairTab = "qr" | "wifi" | "manual";
 
@@ -130,9 +131,12 @@ export default function PairScreen() {
       };
       await saveCredentials(creds);
       deckClient.connectWithCredentials(creds);
+      mobileAlerts.success("Paired Successfully", `Connected to ${data.host_name}`);
       router.replace("/deck");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      mobileAlerts.error("Pairing Failed", msg);
       scanLock.current = false;
     } finally {
       setBusy(false);

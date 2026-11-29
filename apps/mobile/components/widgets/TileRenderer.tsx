@@ -9,15 +9,19 @@ import {
   BatteryCharging,
   Camera,
   Clock,
+  Copy,
   Cpu,
   Folder,
   Gauge,
   Globe,
   HardDrive,
+  Lock,
+  Maximize2,
   MemoryStick,
   Mic,
   MicOff,
   Music,
+  Pause,
   Play,
   Power,
   Rocket,
@@ -34,7 +38,7 @@ import {
   Watch,
   Zap,
 } from "lucide-react-native";
-import type { DeckTile, WidgetKind } from "@deckbridge/protocol";
+import type { AiUsageSummary, DeckTile, WidgetKind } from "@deckbridge/protocol";
 import {
   useConnectionStore,
   useDeckStore,
@@ -50,6 +54,8 @@ interface TileRendererProps {
   tile: DeckTile;
   onOpenProcessKiller: () => void;
   onOpenNightClock?: () => void;
+  onOpenMediaControls?: () => void;
+  onOpenClipboardModal?: () => void;
 }
 
 function resolveTileIcon(
@@ -119,6 +125,10 @@ function resolveTileIcon(
       return <Folder size={size} color={color} />;
     case "rocket":
       return <Rocket size={size} color={color} />;
+    case "copy":
+      return <Copy size={size} color={color} />;
+    case "lock":
+      return <Lock size={size} color={color} />;
     case "zap":
       return <Zap size={size} color={color} />;
   }
@@ -138,10 +148,12 @@ function resolveTileIcon(
     case "process_killer":
       return <Skull size={size} color={color} />;
     case "volume_slider":
+    case "audio_output_switcher":
       return <Volume2 size={size} color={color} />;
     case "brightness_slider":
       return <Sun size={size} color={color} />;
     case "media_controller":
+    case "now_playing":
       return <Music size={size} color={color} />;
     case "pomodoro_timer":
       return <Timer size={size} color={color} />;
@@ -151,7 +163,18 @@ function resolveTileIcon(
     case "analog_clock":
       return <Clock size={size} color={color} />;
     case "companion_bot":
+    case "claude_usage":
       return <Sparkles size={size} color={color} />;
+    case "codex_usage":
+      return <Terminal size={size} color={color} />;
+    case "port_monitor":
+      return <Globe size={size} color={color} />;
+    case "clipboard_snippet":
+      return <Copy size={size} color={color} />;
+    case "obs_controller":
+      return <Video size={size} color={color} />;
+    case "docker_monitor":
+      return <Terminal size={size} color={color} />;
     case "battery_health":
       return <Battery size={size} color={color} />;
     default:
@@ -166,7 +189,28 @@ function formatRate(kbps: number): string {
   return `${kbps} KB/s`;
 }
 
-const TouchSlider = React.memo(
+export function formatMediaTime(ms: number): string {
+  const totalSecs = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSecs / 3600);
+  const mins = Math.floor((totalSecs % 3600) / 60);
+  const secs = totalSecs % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toFixed(1)}M`;
+  }
+  if (tokens >= 1_000) {
+    return `${(tokens / 1_000).toFixed(1)}k`;
+  }
+  return String(tokens);
+}
+
+export const TouchSlider = React.memo(
   ({
     valuePct,
     accent,
@@ -426,6 +470,22 @@ const GpuGaugeBody = React.memo(
     const gpuLoad = useTelemetryStore((s) => s.gpuLoadPct);
     const gpuTemp = useTelemetryStore((s) => s.gpuTempC);
     const vram = useTelemetryStore((s) => s.gpuVramUsedMb);
+    const vramTotal = useTelemetryStore((s) => s.gpuVramTotalMb);
+    const powerWatts = useTelemetryStore((s) => s.gpuPowerWatts);
+    const fanPct = useTelemetryStore((s) => s.gpuFanPct);
+
+    const vramStr =
+      vram !== null && vramTotal !== null && vramTotal > 0
+        ? `${(vram / 1024).toFixed(1)}/${(vramTotal / 1024).toFixed(0)}G`
+        : vram !== null
+          ? `${vram}MB`
+          : "No sensor";
+    const metaParts: string[] = [];
+    if (gpuTemp !== null) metaParts.push(`${gpuTemp.toFixed(0)}°C`);
+    if (powerWatts !== null) metaParts.push(`${powerWatts.toFixed(0)}W`);
+    else if (fanPct !== null) metaParts.push(`${fanPct}% fan`);
+    metaParts.push(vramStr);
+
     return (
       <View style={styles.gaugeRow}>
         <View style={styles.gaugeTextCol}>
@@ -433,8 +493,7 @@ const GpuGaugeBody = React.memo(
             {gpuLoad !== null ? `${gpuLoad.toFixed(0)}%` : "N/A"}
           </Text>
           <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
-            {gpuTemp !== null ? `${gpuTemp.toFixed(0)}°C · ` : ""}
-            {vram !== null ? `${vram} MB` : "Unavailable"}
+            {metaParts.join(" · ")}
           </Text>
         </View>
         <RadialGauge pct={gpuLoad ?? 0} accent={accent} trackColor={theme.pillBg} />
@@ -789,8 +848,881 @@ const PomodoroTileBody = React.memo(
   },
 );
 
+const MediaInteractiveCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+    showSkipControls,
+    onOpenMediaControls,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+    showSkipControls: boolean;
+    onOpenMediaControls?: () => void;
+  }) => {
+    const media = useTelemetryStore((s) => s.media);
+    const [scrubPct, setScrubPct] = useState<number | null>(null);
+    const lastSeekSentMs = useRef(0);
+    const clearScrubTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (clearScrubTimer.current) clearTimeout(clearScrubTimer.current);
+      };
+    }, []);
+
+    const hasDuration = Boolean(media && media.duration_ms > 0);
+    const livePct =
+      media && media.duration_ms > 0
+        ? Math.min(100, Math.max(0, Math.round((media.position_ms / media.duration_ms) * 100)))
+        : 0;
+    const displayPct = scrubPct ?? livePct;
+    const displayPosMs =
+      media && media.duration_ms > 0 && scrubPct !== null
+        ? Math.round((scrubPct / 100) * media.duration_ms)
+        : (media?.position_ms ?? 0);
+
+    const sendSeek = (pct: number, force = false) => {
+      if (!media || media.duration_ms <= 0 || !media.can_seek) return;
+      const now = Date.now();
+      if (!force && now - lastSeekSentMs.current < 160) return;
+      lastSeekSentMs.current = now;
+      const position_ms = Math.round((pct / 100) * media.duration_ms);
+      void deckClient.invokeAction("system.media_seek", {
+        kind: "media_seek",
+        position_ms,
+      });
+    };
+
+    const isPlaying = Boolean(media?.playing);
+    const badgeLabel = media ? media.source_app.toUpperCase() : "IDLE";
+    const compactTrackLine = media
+      ? media.artist
+        ? `${media.title} · ${media.artist}`
+        : media.title
+      : "Nothing playing · Tap to open";
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          {
+            backgroundColor: theme.tile,
+            borderColor: isPlaying ? `${accent}55` : theme.border,
+          },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View
+            style={[
+              styles.statePill,
+              { backgroundColor: isPlaying ? `${accent}22` : theme.pillBg },
+            ]}
+          >
+            <Text
+              style={[styles.statePillText, { color: isPlaying ? accent : theme.muted }]}
+              numberOfLines={1}
+            >
+              {badgeLabel}
+            </Text>
+          </View>
+          {onOpenMediaControls && (
+            <Pressable
+              onPress={onOpenMediaControls}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.mediaOpenBtn,
+                {
+                  backgroundColor: pressed ? `${accent}28` : theme.pillBg,
+                },
+              ]}
+            >
+              <Maximize2 size={12} color={theme.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+
+        {showSkipControls ? (
+          <>
+            <Pressable onPress={onOpenMediaControls} style={styles.mediaCompactTrackStrip}>
+              <View style={styles.mediaCompactLineRow}>
+                <Text
+                  style={[styles.mediaCompactTitle, { color: media ? theme.text : theme.muted }]}
+                  numberOfLines={1}
+                >
+                  {compactTrackLine}
+                </Text>
+                {hasDuration && (
+                  <Text style={[styles.mediaTimeText, { color: theme.textSecondary }]}>
+                    {formatMediaTime(displayPosMs)}/{formatMediaTime(media?.duration_ms ?? 0)}
+                  </Text>
+                )}
+              </View>
+              <LinearBar pct={displayPct} fillColor={accent} trackColor={theme.pillBg} height={3.5} />
+            </Pressable>
+
+            <View style={styles.mediaControlsCompact}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaBtnCompact,
+                  {
+                    backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                    borderColor: theme.border,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_prev")}
+              >
+                <SkipBack size={15} color={theme.textSecondary} />
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaPrimaryBtnCompact,
+                  {
+                    backgroundColor: pressed ? accent : `${accent}29`,
+                    borderColor: `${accent}88`,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_play_pause")}
+              >
+                {isPlaying ? (
+                  <Pause size={16} color={accent} fill={`${accent}44`} />
+                ) : (
+                  <Play size={16} color={accent} fill={`${accent}44`} />
+                )}
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaBtnCompact,
+                  {
+                    backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                    borderColor: theme.border,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_next")}
+              >
+                <SkipForward size={15} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Pressable onPress={onOpenMediaControls} style={styles.nowPlayingMeta}>
+              <View style={styles.nowPlayingTextCol}>
+                <Text style={[styles.nowPlayingTitle, { color: theme.text }]} numberOfLines={1}>
+                  {media ? media.title : "Nothing Playing"}
+                </Text>
+                <Text
+                  style={[styles.nowPlayingArtist, { color: theme.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  {media?.artist
+                    ? media.artist
+                    : media
+                      ? isPlaying
+                        ? "Playing on PC · Tap to open"
+                        : "Paused · Tap to open"
+                      : "Play YouTube, Spotify or VLC on PC"}
+                </Text>
+              </View>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaInlinePlayBtn,
+                  {
+                    backgroundColor: pressed ? accent : `${accent}26`,
+                    borderColor: `${accent}88`,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_play_pause")}
+              >
+                {isPlaying ? (
+                  <Pause size={15} color={accent} fill={`${accent}44`} />
+                ) : (
+                  <Play size={15} color={accent} fill={`${accent}44`} />
+                )}
+              </Pressable>
+            </Pressable>
+
+            <View style={styles.mediaScrubWrap}>
+              <TouchSlider
+                valuePct={displayPct}
+                disabled={!media?.can_seek || !hasDuration}
+                accent={accent}
+                trackColor={theme.pillBg}
+                thumbBorderColor={theme.card}
+                onChange={(pct) => {
+                  if (clearScrubTimer.current) {
+                    clearTimeout(clearScrubTimer.current);
+                    clearScrubTimer.current = null;
+                  }
+                  setScrubPct(pct);
+                  sendSeek(pct, false);
+                }}
+                onCommit={(pct) => {
+                  setScrubPct(pct);
+                  sendSeek(pct, true);
+                  clearScrubTimer.current = setTimeout(() => {
+                    setScrubPct(null);
+                  }, 350);
+                }}
+              />
+              <View style={styles.mediaTimeRow}>
+                <Text style={[styles.mediaTimeText, { color: theme.textSecondary }]}>
+                  {hasDuration ? formatMediaTime(displayPosMs) : "--:--"}
+                </Text>
+                <Text style={[styles.mediaTimeText, { color: theme.muted }]}>
+                  {hasDuration ? formatMediaTime(media?.duration_ms ?? 0) : "--:--"}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
+      </View>
+    );
+  },
+);
+
+function statusLabelForAi(
+  summary?: AiUsageSummary,
+): { label: string; tone: "active" | "limit" | "muted" } {
+  if (!summary || summary.status === "unavailable") {
+    return { label: "NO DATA", tone: "muted" };
+  }
+  if (summary.status === "rate_limited") {
+    return { label: "LIMIT", tone: "limit" };
+  }
+  if (summary.status === "active") {
+    return { label: "ACTIVE", tone: "active" };
+  }
+  return { label: "IDLE", tone: "muted" };
+}
+
+const AiUsageTileBody = React.memo(
+  ({
+    tool,
+    accent,
+    theme,
+  }: {
+    tool: "claude_code" | "codex";
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const item = useTelemetryStore((s) => s.aiUsage.find((u) => u.tool === tool));
+    const toolName = tool === "claude_code" ? "Claude Code" : "Codex CLI";
+
+    if (!item || item.status === "unavailable") {
+      return (
+        <View style={styles.metricBody}>
+          <Text style={[styles.aiEmptyTitle, { color: theme.textSecondary }]}>
+            No sessions yet
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={2}>
+            Run {toolName} on PC to view 5h usage and session status
+          </Text>
+        </View>
+      );
+    }
+
+    const barPct = item.rate_limit_pct ?? item.context_pct ?? null;
+    const barLabel = item.rate_limit_pct !== null ? "5h Quota" : "Context";
+    const barColor =
+      barPct === null
+        ? accent
+        : barPct >= 90
+          ? theme.danger
+          : barPct >= 65
+            ? "#F59E0B"
+            : accent;
+
+    return (
+      <View style={styles.aiBody}>
+        <View style={styles.aiTopStats}>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.text }]}>
+              {formatCompactTokens(item.tokens_5h)}
+            </Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>5h tokens</Text>
+          </View>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.text }]}>{item.turns_5h}</Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>5h turns</Text>
+          </View>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.textSecondary }]}>
+              {formatCompactTokens(item.tokens_today)}
+            </Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>Today</Text>
+          </View>
+        </View>
+
+        {barPct !== null && (
+          <View style={styles.aiBarWrap}>
+            <View style={styles.listRow}>
+              <Text style={[styles.aiBarLabel, { color: theme.textSecondary }]} numberOfLines={1}>
+                {item.active_model ? `${barLabel} · ${item.active_model}` : barLabel}
+              </Text>
+              <Text style={[styles.aiBarPct, { color: barColor }]}>{Math.round(barPct)}%</Text>
+            </View>
+            <LinearBar pct={barPct} fillColor={barColor} trackColor={theme.pillBg} height={5} />
+          </View>
+        )}
+
+        {barPct === null && item.active_model && (
+          <Text style={[styles.aiModelLine, { color: theme.textSecondary }]} numberOfLines={1}>
+            Model: {item.active_model}
+          </Text>
+        )}
+
+        {item.reset_hint && (
+          <View
+            style={[
+              styles.aiResetBanner,
+              {
+                backgroundColor:
+                  item.status === "rate_limited" ? theme.dangerBg : theme.pillBg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.aiResetText,
+                {
+                  color:
+                    item.status === "rate_limited" ? theme.dangerText : theme.textSecondary,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {item.reset_hint}
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
+const AiHeaderStatusPill = React.memo(
+  ({
+    tool,
+    theme,
+  }: {
+    tool: "claude_code" | "codex";
+    theme: AppThemeColors;
+  }) => {
+    const item = useTelemetryStore((s) => s.aiUsage.find((u) => u.tool === tool));
+    const badge = statusLabelForAi(item);
+    const pillBg =
+      badge.tone === "limit"
+        ? theme.dangerBg
+        : badge.tone === "active"
+          ? theme.successBg
+          : theme.pillBg;
+    const textColor =
+      badge.tone === "limit"
+        ? theme.dangerText
+        : badge.tone === "active"
+          ? theme.success
+          : theme.muted;
+    return (
+      <View style={[styles.statePill, { backgroundColor: pillBg }]}>
+        <Text style={[styles.statePillText, { color: textColor }]}>{badge.label}</Text>
+      </View>
+    );
+  },
+);
+
+const AudioOutputCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const outputs = useTelemetryStore((s) => s.audioOutputs);
+    const activeDev = outputs.find((o) => o.is_default) ?? outputs[0];
+
+    const cycleNext = () => {
+      if (outputs.length < 2) return;
+      const curIdx = outputs.findIndex((o) => o.is_default);
+      const next = outputs[(curIdx + 1) % outputs.length];
+      void deckClient.invokeAction("system.audio_output_set", {
+        kind: "audio_output_set",
+        device_id: next.id,
+      });
+    };
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: theme.border },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          {outputs.length > 1 && (
+            <Pressable
+              onPress={cycleNext}
+              style={({ pressed }) => [
+                styles.statePill,
+                { backgroundColor: pressed ? `${accent}33` : `${accent}22` },
+              ]}
+            >
+              <Text style={[styles.statePillText, { color: accent }]}>CYCLE</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {outputs.length === 0 ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+              No audio playback devices detected
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.audioChipsWrap}>
+            {outputs.slice(0, 3).map((dev) => {
+              const selected = dev.is_default || dev.id === activeDev?.id;
+              return (
+                <Pressable
+                  key={dev.id}
+                  onPress={() =>
+                    void deckClient.invokeAction("system.audio_output_set", {
+                      kind: "audio_output_set",
+                      device_id: dev.id,
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.audioChip,
+                    {
+                      backgroundColor: selected
+                        ? `${accent}26`
+                        : pressed
+                          ? theme.tilePressed
+                          : theme.pillBg,
+                      borderColor: selected ? accent : theme.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.portDot,
+                      { backgroundColor: selected ? accent : theme.muted },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.audioChipText,
+                      { color: selected ? theme.text : theme.textSecondary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {dev.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
+const PortMonitorBody = React.memo(
+  ({ theme }: { theme: AppThemeColors }) => {
+    const ports = useTelemetryStore((s) => s.devPorts);
+    if (ports.length === 0) {
+      return (
+        <View style={styles.metricBody}>
+          <Text style={[styles.metricSub, { color: theme.muted }]}>
+            Awaiting local port scan...
+          </Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.portsWrap}>
+        {ports.slice(0, 8).map((p) => (
+          <View
+            key={p.port}
+            style={[
+              styles.portChip,
+              {
+                backgroundColor: p.open ? theme.successBg : theme.pillBg,
+                borderColor: p.open ? `${theme.success}55` : theme.subtleBorder,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.portDot,
+                { backgroundColor: p.open ? theme.success : theme.muted },
+              ]}
+            />
+            <Text
+              style={[
+                styles.portChipText,
+                { color: p.open ? theme.text : theme.muted },
+              ]}
+              numberOfLines={1}
+            >
+              :{p.port}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  },
+);
+
+const PortHeaderPill = React.memo(({ theme }: { theme: AppThemeColors }) => {
+  const ports = useTelemetryStore((s) => s.devPorts);
+  const upCount = ports.filter((p) => p.open).length;
+  return (
+    <View
+      style={[
+        styles.statePill,
+        { backgroundColor: upCount > 0 ? theme.successBg : theme.pillBg },
+      ]}
+    >
+      <Text
+        style={[
+          styles.statePillText,
+          { color: upCount > 0 ? theme.success : theme.muted },
+        ]}
+      >
+        {upCount}/{ports.length} UP
+      </Text>
+    </View>
+  );
+});
+
+const ObsControllerCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const obs = useTelemetryStore((s) => s.obs);
+    const connected = Boolean(obs?.connected);
+    const badgeLabel = !obs
+      ? "OFFLINE"
+      : !connected
+        ? "AUTH"
+        : obs.streaming
+          ? "LIVE"
+          : obs.recording
+            ? "REC"
+            : "READY";
+    const badgeBg =
+      obs?.streaming
+        ? theme.dangerBg
+        : obs?.recording
+          ? theme.warningBg
+          : connected
+            ? theme.successBg
+            : theme.pillBg;
+    const badgeColor =
+      obs?.streaming
+        ? theme.dangerText
+        : obs?.recording
+          ? theme.warning
+          : connected
+            ? theme.success
+            : theme.muted;
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: obs?.streaming ? theme.danger : theme.border },
+        ]}
+      >
+        <View
+          style={[
+            styles.accentRail,
+            { backgroundColor: obs?.streaming ? theme.danger : accent },
+          ]}
+        />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View style={[styles.statePill, { backgroundColor: badgeBg }]}>
+            <Text style={[styles.statePillText, { color: badgeColor }]}>{badgeLabel}</Text>
+          </View>
+        </View>
+
+        {!connected ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={2}>
+              {obs?.error ?? "Open OBS Studio (Tools -> WebSocket Server) on PC"}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.obsScenesRow}>
+              {(obs?.scenes ?? []).slice(0, 3).map((scene) => {
+                const active = obs?.current_scene === scene;
+                return (
+                  <Pressable
+                    key={scene}
+                    onPress={() =>
+                      void deckClient.invokeAction("system.obs_control", {
+                        kind: "obs_command",
+                        op: "set_scene",
+                        scene_name: scene,
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.obsSceneChip,
+                      {
+                        backgroundColor: active
+                          ? `${accent}28`
+                          : pressed
+                            ? theme.tilePressed
+                            : theme.pillBg,
+                        borderColor: active ? accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.obsSceneText,
+                        { color: active ? theme.text : theme.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {scene}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.obsActionsRow}>
+              <Pressable
+                onPress={() =>
+                  void deckClient.invokeAction("system.obs_control", {
+                    kind: "obs_command",
+                    op: "toggle_stream",
+                    scene_name: null,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.obsActionBtn,
+                  {
+                    backgroundColor: obs?.streaming
+                      ? theme.dangerBg
+                      : pressed
+                        ? theme.tilePressed
+                        : theme.pillBg,
+                    borderColor: obs?.streaming ? theme.danger : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.obsActionText,
+                    { color: obs?.streaming ? theme.dangerText : theme.textSecondary },
+                  ]}
+                >
+                  {obs?.streaming ? "Stop Stream" : "Stream"}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  void deckClient.invokeAction("system.obs_control", {
+                    kind: "obs_command",
+                    op: "toggle_record",
+                    scene_name: null,
+                  })
+                }
+                style={({ pressed }) => [
+                  styles.obsActionBtn,
+                  {
+                    backgroundColor: obs?.recording
+                      ? theme.warningBg
+                      : pressed
+                        ? theme.tilePressed
+                        : theme.pillBg,
+                    borderColor: obs?.recording ? theme.warning : theme.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.obsActionText,
+                    { color: obs?.recording ? theme.warning : theme.textSecondary },
+                  ]}
+                >
+                  {obs?.recording ? "Stop Rec" : "Record"}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </View>
+    );
+  },
+);
+
+const DockerMonitorCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const containers = useTelemetryStore((s) => s.dockerContainers);
+    const upCount = containers.filter((c) => c.state === "running").length;
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: theme.border },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View
+            style={[
+              styles.statePill,
+              { backgroundColor: upCount > 0 ? theme.successBg : theme.pillBg },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statePillText,
+                { color: upCount > 0 ? theme.success : theme.muted },
+              ]}
+            >
+              {upCount}/{containers.length} UP
+            </Text>
+          </View>
+        </View>
+
+        {containers.length === 0 ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+              No local containers found
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.audioChipsWrap}>
+            {containers.slice(0, 2).map((c) => {
+              const running = c.state === "running";
+              return (
+                <View key={c.id} style={styles.dockerRow}>
+                  <View
+                    style={[
+                      styles.portDot,
+                      { backgroundColor: running ? theme.success : theme.muted },
+                    ]}
+                  />
+                  <Text style={[styles.dockerName, { color: theme.text }]} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      void deckClient.invokeAction("system.docker_control", {
+                        kind: "docker_command",
+                        container_id: c.id,
+                        op: running ? "stop" : "start",
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.dockerActionBtn,
+                      {
+                        backgroundColor: running
+                          ? theme.dangerBg
+                          : pressed
+                            ? `${accent}30`
+                            : `${accent}20`,
+                        borderColor: running ? theme.dangerBorder : `${accent}66`,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dockerActionText,
+                        { color: running ? theme.dangerText : accent },
+                      ]}
+                    >
+                      {running ? "Stop" : "Start"}
+                    </Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
 export const TileRenderer = React.memo(
-  ({ tile, onOpenProcessKiller, onOpenNightClock }: TileRendererProps) => {
+  ({
+    tile,
+    onOpenProcessKiller,
+    onOpenNightClock,
+    onOpenMediaControls,
+    onOpenClipboardModal,
+  }: TileRendererProps) => {
     const [volumePct, setVolumePct] = useState(50);
     const [brightnessPct, setBrightnessPct] = useState(65);
     const [pomoMins, setPomoMins] = useState(25);
@@ -873,70 +1805,29 @@ export const TileRenderer = React.memo(
       isActive,
     );
 
-    if (tile.widget === "media_controller") {
+    if (tile.widget === "media_controller" || tile.widget === "now_playing") {
       return (
-        <View
-          style={[
-            styles.tile,
-            {
-              backgroundColor: theme.tile,
-              borderColor: theme.border,
-            },
-          ]}
-        >
-          <View style={[styles.accentRail, { backgroundColor: accent }]} />
-          <View style={styles.headerRow}>
-            <View style={[styles.iconChip, { backgroundColor: `${accent}20` }]}>{tileIcon}</View>
-            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
-              {tile.label}
-            </Text>
-            <View style={[styles.statePill, { backgroundColor: theme.pillBg }]}>
-              <Text style={[styles.statePillText, { color: theme.muted }]}>TRANSPORT</Text>
-            </View>
-          </View>
-
-          <View style={styles.mediaControls}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaBtn,
-                {
-                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                  borderColor: theme.border,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_prev")}
-            >
-              <SkipBack size={19} color={theme.textSecondary} />
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaPrimaryBtn,
-                {
-                  backgroundColor: pressed ? accent : `${accent}29`,
-                  borderColor: `${accent}88`,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_play_pause")}
-            >
-              <Play size={21} color={accent} fill={`${accent}44`} />
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaBtn,
-                {
-                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                  borderColor: theme.border,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_next")}
-            >
-              <SkipForward size={19} color={theme.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
+        <MediaInteractiveCard
+          tile={tile}
+          tileIcon={tileIcon}
+          accent={accent}
+          theme={theme}
+          showSkipControls={tile.widget === "media_controller"}
+          onOpenMediaControls={onOpenMediaControls}
+        />
       );
+    }
+
+    if (tile.widget === "audio_output_switcher") {
+      return <AudioOutputCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
+    }
+
+    if (tile.widget === "obs_controller") {
+      return <ObsControllerCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
+    }
+
+    if (tile.widget === "docker_monitor") {
+      return <DockerMonitorCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
     }
 
     if (tile.widget === "volume_slider") {
@@ -1116,7 +2007,10 @@ export const TileRenderer = React.memo(
       tile.widget === "system_overview" ||
       tile.widget === "clock_badge" ||
       tile.widget === "analog_clock" ||
-      tile.widget === "companion_bot";
+      tile.widget === "companion_bot" ||
+      tile.widget === "claude_usage" ||
+      tile.widget === "codex_usage" ||
+      tile.widget === "port_monitor";
 
     const handlePress = () => {
       iconPopAnim.setValue(0.75);
@@ -1132,6 +2026,13 @@ export const TileRenderer = React.memo(
       }
       if (tile.widget === "battery_health") {
         onOpenNightClock?.();
+        return;
+      }
+      if (
+        tile.widget === "clipboard_snippet" &&
+        (!tile.action_id || tile.action_id === "system.clipboard_copy")
+      ) {
+        onOpenClipboardModal?.();
         return;
       }
       if (tile.widget === "pomodoro_timer") {
@@ -1153,6 +2054,8 @@ export const TileRenderer = React.memo(
       } else if (tile.widget === "stopwatch_timer") {
         setSwRunning(false);
         setSwElapsedMs(0);
+      } else if (tile.widget === "clipboard_snippet") {
+        onOpenClipboardModal?.();
       }
     };
 
@@ -1264,6 +2167,13 @@ export const TileRenderer = React.memo(
                 <Text style={[styles.statePillText, { color: theme.dangerText }]}>INSPECT</Text>
               </View>
             )}
+            {tile.widget === "claude_usage" && (
+              <AiHeaderStatusPill tool="claude_code" theme={theme} />
+            )}
+            {tile.widget === "codex_usage" && (
+              <AiHeaderStatusPill tool="codex" theme={theme} />
+            )}
+            {tile.widget === "port_monitor" && <PortHeaderPill theme={theme} />}
           </View>
 
           {tile.widget === "cpu_gauge" && <CpuGaugeBody accent={accent} theme={theme} />}
@@ -1281,6 +2191,13 @@ export const TileRenderer = React.memo(
           )}
           {tile.widget === "companion_bot" && <CompanionBotBody accent={accent} theme={theme} />}
           {tile.widget === "battery_health" && <BatteryHealthBody accent={accent} theme={theme} />}
+          {tile.widget === "claude_usage" && (
+            <AiUsageTileBody tool="claude_code" accent={accent} theme={theme} />
+          )}
+          {tile.widget === "codex_usage" && (
+            <AiUsageTileBody tool="codex" accent={accent} theme={theme} />
+          )}
+          {tile.widget === "port_monitor" && <PortMonitorBody theme={theme} />}
           {tile.widget === "stopwatch_timer" && (
             <View style={styles.metricBody}>
               <Text style={[styles.clockVal, { color: swRunning ? accent : theme.text }]}>
@@ -1306,18 +2223,24 @@ export const TileRenderer = React.memo(
             />
           )}
 
-          {(tile.widget === "action_button" || tile.widget === "toggle_button") && (
+          {(tile.widget === "action_button" ||
+            tile.widget === "toggle_button" ||
+            tile.widget === "clipboard_snippet") && (
             <View style={styles.actionFooter}>
               <Text
                 style={[styles.actionHint, { color: isActive ? theme.dangerText : theme.muted }]}
                 numberOfLines={1}
               >
-                {tileState?.badge_text ??
-                  (tile.widget === "toggle_button"
-                    ? "Tap to toggle"
-                    : tile.action_id
-                      ? "Tap to run"
-                      : "Unassigned")}
+                {tile.widget === "clipboard_snippet"
+                  ? tile.action_id && tile.action_id !== "system.clipboard_copy"
+                    ? "Tap to copy · Hold edit"
+                    : "Tap to type & send"
+                  : tileState?.badge_text ??
+                    (tile.widget === "toggle_button"
+                      ? "Tap to toggle"
+                      : tile.action_id
+                        ? "Tap to run"
+                        : "Unassigned")}
               </Text>
               {tileState?.exit_code !== null && tileState?.exit_code !== undefined && (
                 <View style={[styles.codeBadge, { backgroundColor: theme.pillBg }]}>
@@ -1646,5 +2569,251 @@ const styles = StyleSheet.create({
   codeText: {
     fontSize: 10,
     fontFamily: "monospace",
+  },
+  nowPlayingMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  nowPlayingTextCol: {
+    flex: 1,
+    gap: 1,
+  },
+  nowPlayingTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  nowPlayingArtist: {
+    fontSize: 11.5,
+    fontWeight: "500",
+  },
+  mediaInlinePlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaScrubWrap: {
+    gap: 2,
+  },
+  mediaTimeRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  mediaTimeText: {
+    fontSize: 10,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  mediaTilePad: {
+    paddingVertical: 8,
+  },
+  iconChipCompact: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaOpenBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaCompactTrackStrip: {
+    gap: 4,
+    justifyContent: "center",
+  },
+  mediaCompactLineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  mediaCompactTitle: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
+  mediaControlsCompact: {
+    flexDirection: "row",
+    justifyContent: "space-evenly",
+    alignItems: "center",
+    gap: 8,
+  },
+  mediaBtnCompact: {
+    flex: 1,
+    maxWidth: 68,
+    height: 28,
+    borderRadius: 9,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaPrimaryBtnCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  aiBody: {
+    gap: 6,
+    marginTop: 4,
+    justifyContent: "center",
+    flex: 1,
+  },
+  aiEmptyTitle: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  aiTopStats: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: 6,
+  },
+  aiStatCol: {
+    flex: 1,
+  },
+  aiBigStat: {
+    fontSize: 16,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  aiStatLabel: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  aiBarWrap: {
+    gap: 3,
+  },
+  aiBarLabel: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    flex: 1,
+  },
+  aiBarPct: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  aiModelLine: {
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  aiResetBanner: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  aiResetText: {
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  audioChipsWrap: {
+    gap: 4,
+    justifyContent: "center",
+    flex: 1,
+  },
+  audioChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  audioChipText: {
+    fontSize: 11,
+    fontWeight: "700",
+    flex: 1,
+  },
+  portsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    alignContent: "center",
+    flex: 1,
+  },
+  portChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
+  },
+  portDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 99,
+  },
+  portChipText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  obsScenesRow: {
+    flexDirection: "row",
+    gap: 5,
+    alignItems: "center",
+  },
+  obsSceneChip: {
+    flex: 1,
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    alignItems: "center",
+  },
+  obsSceneText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+  },
+  obsActionsRow: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  obsActionBtn: {
+    flex: 1,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingVertical: 5,
+    alignItems: "center",
+  },
+  obsActionText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+  },
+  dockerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  dockerName: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  dockerActionBtn: {
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  dockerActionText: {
+    fontSize: 10,
+    fontWeight: "800",
   },
 });

@@ -16,7 +16,7 @@ interface StudioViewProps {
   onPublish: (layout: DeckLayout) => void;
 }
 
-type PaletteCategory = "all" | "control" | "system" | "clock" | "fun";
+type PaletteCategory = "all" | "control" | "system" | "ai" | "clock" | "fun";
 
 interface PalettePreset {
   id: string;
@@ -60,7 +60,19 @@ const WIDGET_PALETTE: PalettePreset[] = [
     category: "control",
     label: "Media Controls",
     tileLabel: "Media",
-    description: "Prev / Play-Pause / Next transport",
+    description: "Track info, scrub bar & playback controls",
+    defaultAccent: "#EC4899",
+    defaultIcon: "music",
+    defaultActionId: "system.media_play_pause",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-now-playing",
+    kind: "now_playing",
+    category: "control",
+    label: "Now Playing",
+    tileLabel: "Now Playing",
+    description: "Live track title, player app & timeline scrub",
     defaultAccent: "#EC4899",
     defaultIcon: "music",
     defaultActionId: "system.media_play_pause",
@@ -109,6 +121,52 @@ const WIDGET_PALETTE: PalettePreset[] = [
     defaultAccent: "#A855F7",
     defaultIcon: "skip-forward",
     defaultActionId: "system.media_next",
+  },
+  {
+    id: "preset-lock-screen",
+    kind: "action_button",
+    category: "control",
+    label: "Lock PC Screen",
+    tileLabel: "Lock PC",
+    description: "Lock your workstation screen immediately",
+    defaultAccent: "#F59E0B",
+    defaultIcon: "lock",
+    defaultActionId: "system.lock_screen",
+  },
+  {
+    id: "preset-audio-output",
+    kind: "audio_output_switcher",
+    category: "control",
+    label: "Audio Output Switcher",
+    tileLabel: "Audio Out",
+    description: "Switch between Speakers & Headphones in 1 tap",
+    defaultAccent: "#14B8A6",
+    defaultIcon: "volume-2",
+    defaultActionId: "system.audio_output_set",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-clipboard-snippet",
+    kind: "clipboard_snippet",
+    category: "control",
+    label: "Clipboard Snippet",
+    tileLabel: "Clipboard",
+    description: "Send text or commands straight to PC clipboard",
+    defaultAccent: "#38BDF8",
+    defaultIcon: "copy",
+    defaultActionId: "system.clipboard_copy",
+  },
+  {
+    id: "preset-obs-controller",
+    kind: "obs_controller",
+    category: "control",
+    label: "OBS Studio",
+    tileLabel: "OBS Studio",
+    description: "Switch scenes, toggle live stream & recording",
+    defaultAccent: "#A855F7",
+    defaultIcon: "video",
+    defaultActionId: "system.obs_control",
+    defaultColSpan: 2,
   },
   {
     id: "preset-action-button",
@@ -169,7 +227,7 @@ const WIDGET_PALETTE: PalettePreset[] = [
     category: "system",
     label: "GPU Gauge",
     tileLabel: "GPU",
-    description: "GPU load & VRAM usage",
+    description: "GPU load, VRAM, power watts & fan %",
     defaultAccent: "#22C55E",
     defaultIcon: "gauge",
   },
@@ -213,6 +271,53 @@ const WIDGET_PALETTE: PalettePreset[] = [
     description: "Battery %, temp °C & room light sensor",
     defaultAccent: "#22C55E",
     defaultIcon: "battery",
+  },
+
+  // AI & Coding Assistants
+  {
+    id: "preset-claude-usage",
+    kind: "claude_usage",
+    category: "ai",
+    label: "Claude Usage",
+    tileLabel: "Claude",
+    description: "Rolling 5h tokens, turns, model & reset status",
+    defaultAccent: "#FB923C",
+    defaultIcon: "sparkles",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-codex-usage",
+    kind: "codex_usage",
+    category: "ai",
+    label: "Codex Usage",
+    tileLabel: "Codex",
+    description: "5h token usage, context % & quota status",
+    defaultAccent: "#22C55E",
+    defaultIcon: "terminal",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-port-monitor",
+    kind: "port_monitor",
+    category: "ai",
+    label: "Local Dev Ports",
+    tileLabel: "Dev Ports",
+    description: "Live local server port status (3000, 5173, 8080)",
+    defaultAccent: "#22C55E",
+    defaultIcon: "globe",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-docker-monitor",
+    kind: "docker_monitor",
+    category: "ai",
+    label: "Docker Containers",
+    tileLabel: "Docker",
+    description: "Monitor & start/stop local containers",
+    defaultAccent: "#38BDF8",
+    defaultIcon: "terminal",
+    defaultActionId: "system.docker_control",
+    defaultColSpan: 2,
   },
 
   // Clocks & Focus
@@ -274,6 +379,7 @@ const CATEGORY_TABS: { id: PaletteCategory; label: string }[] = [
   { id: "all", label: "All" },
   { id: "control", label: "Controls" },
   { id: "system", label: "System" },
+  { id: "ai", label: "AI & Coding" },
   { id: "clock", label: "Clocks" },
   { id: "fun", label: "Buddy" },
 ];
@@ -319,6 +425,8 @@ const ICON_OPTIONS = [
   "video",
   "folder",
   "rocket",
+  "copy",
+  "lock",
 ];
 
 export function StudioView({

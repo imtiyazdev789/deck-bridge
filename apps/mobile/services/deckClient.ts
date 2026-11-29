@@ -9,6 +9,7 @@ import {
 import { getBatteryHealthAsync } from "../modules/deckbridge-native";
 import type { StoredCredentials } from "../storage/auth";
 import {
+  mobileAlerts,
   useApprovalStore,
   useConnectionStore,
   useDeckStore,
@@ -26,7 +27,13 @@ class MobileDeckService {
     this.initialized = true;
 
     this.ws.onStatusChange((status, detail) => {
+      const prevStatus = useConnectionStore.getState().status;
       useConnectionStore.getState().setStatus(status, detail);
+      if (status === "revoked") {
+        mobileAlerts.error("Device Access Revoked", "Re-pair this phone from DeckBridge Desktop");
+      } else if (status === "error" && detail && prevStatus !== "error") {
+        mobileAlerts.error("Connection Error", detail);
+      }
     });
 
     this.ws.onLatency((rtt) => {
@@ -35,13 +42,17 @@ class MobileDeckService {
 
     this.ws.onMessage((msg) => {
       switch (msg.type) {
-        case "auth_ok":
+        case "auth_ok": {
+          const hostName = useConnectionStore.getState().credentials?.hostName ?? "PC";
           useDeckStore.getState().setLayout(msg.active_layout);
           useDeckStore.getState().setTileStates(msg.tile_states);
+          mobileAlerts.success("Connected", `Live link active with ${hostName}`);
           void this.pushHealthSample();
           break;
+        }
         case "layout_updated":
           useDeckStore.getState().setLayout(msg.layout);
+          mobileAlerts.info("Deck Updated", "Applied layout changes from Desktop");
           break;
         case "tile_state_updated":
           useDeckStore.getState().upsertTileState(msg.state);
@@ -116,7 +127,26 @@ class MobileDeckService {
 
   async invokeAction(actionId: string, params?: ActionParams): Promise<void> {
     await this.triggerHaptic("light");
-    await this.ws.invokeAction(actionId, params);
+    const res = await this.ws.invokeAction(actionId, params);
+    const isContinuous =
+      actionId === "system.volume_set" || actionId === "system.media_seek";
+    if (res.ok && !isContinuous && actionId !== "system.media_play_pause" && actionId !== "system.media_next" && actionId !== "system.media_prev") {
+      const label =
+        actionId === "system.clipboard_copy"
+          ? "Copied to PC Clipboard"
+          : actionId === "system.audio_output_set"
+            ? "Audio Output Switched"
+            : actionId === "system.lock_screen"
+              ? "PC Locked"
+              : actionId === "system.obs_control"
+                ? "OBS Updated"
+                : actionId === "system.docker_control"
+                  ? "Container Updated"
+                  : actionId === "system.process_kill"
+                    ? "Process Terminated"
+                    : "Action Executed";
+      mobileAlerts.success(label);
+    }
   }
 
   respondApproval(approvalId: string, approved: boolean): void {

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use deckbridge_protocol::MediaKeyKind;
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 
 use crate::error::CoreResult;
@@ -24,6 +24,11 @@ pub trait PlatformAdapter: Send + Sync {
     fn toggle_mute(&self) -> CoreResult<bool>;
     fn toggle_mic_mute(&self) -> CoreResult<bool>;
     fn send_media_key(&self, key: MediaKeyKind) -> CoreResult<()>;
+    fn read_now_playing(&self) -> Option<NowPlayingState>;
+    fn seek_media(&self, position_ms: u64) -> CoreResult<()>;
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice>;
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()>;
+    fn lock_workstation(&self) -> CoreResult<()>;
     fn launch_app(&self, exe: &Path, args: &[String], cwd: Option<&Path>) -> CoreResult<()>;
     fn launch_url(&self, url: &Url) -> CoreResult<()>;
     fn run_script(
@@ -81,4 +86,69 @@ pub(crate) fn run_direct_script(
     Ok(ScriptRunResult {
         exit_code: status.code().unwrap_or(-1),
     })
+}
+
+pub(crate) fn copy_to_system_clipboard(text: &str) -> CoreResult<()> {
+    if text.is_empty() {
+        return Err(crate::error::CoreError::ActionValidation(
+            "Clipboard text cannot be empty".to_string(),
+        ));
+    }
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| {
+        crate::error::CoreError::Adapter(format!("system clipboard unavailable: {e}"))
+    })?;
+    clipboard.set_text(text.to_string()).map_err(|e| {
+        crate::error::CoreError::Adapter(format!("failed to copy text to clipboard: {e}"))
+    })?;
+    Ok(())
+}
+
+pub(crate) fn friendly_media_source(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Player".to_string();
+    }
+    let tail = trimmed.rsplit('!').next().unwrap_or(trimmed);
+    let clean = tail
+        .strip_suffix(".exe")
+        .or_else(|| tail.strip_suffix(".EXE"))
+        .unwrap_or(tail);
+    let lower = clean.to_ascii_lowercase();
+    if lower.contains("chrome") {
+        "Chrome".to_string()
+    } else if lower.contains("msedge") || lower == "edge" {
+        "Edge".to_string()
+    } else if lower.contains("firefox") {
+        "Firefox".to_string()
+    } else if lower.contains("brave") {
+        "Brave".to_string()
+    } else if lower.contains("opera") {
+        "Opera".to_string()
+    } else if lower.contains("spotify") {
+        "Spotify".to_string()
+    } else if lower.contains("vlc") {
+        "VLC".to_string()
+    } else if lower.contains("youtube") && lower.contains("music") {
+        "YouTube Music".to_string()
+    } else if lower.contains("music") || lower == "applemusic" {
+        "Music".to_string()
+    } else {
+        clean.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::friendly_media_source;
+
+    #[test]
+    fn maps_common_player_ids_to_clean_names() {
+        assert_eq!(friendly_media_source("chrome.exe"), "Chrome");
+        assert_eq!(friendly_media_source("msedge.exe"), "Edge");
+        assert_eq!(
+            friendly_media_source("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            "Spotify"
+        );
+        assert_eq!(friendly_media_source("vlc.exe"), "VLC");
+    }
 }
