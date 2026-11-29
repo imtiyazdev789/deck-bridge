@@ -37,6 +37,7 @@ import {
 import { saveCredentials } from "../storage/auth";
 import { deckClient } from "../services/deckClient";
 import { useAppTheme } from "../hooks/useAppTheme";
+import { BridgeMascot } from "../components/BridgeMascot";
 
 type PairTab = "qr" | "wifi" | "manual";
 
@@ -221,9 +222,9 @@ export default function PairScreen() {
 
       {discovered.length === 0 ? (
         <View style={[styles.emptyWifiBox, { backgroundColor: theme.surface, borderColor: theme.subtleBorder }]}>
-          <ActivityIndicator size="small" color={theme.accent} />
+          <BridgeMascot mood="scanning" size={56} showBubble />
           <Text style={[styles.muted, { color: theme.muted, textAlign: "center" }]}>
-            No hosts discovered yet. Make sure both phone and PC are on the same Wi-Fi, or use Manual / USB ADB.
+            Scanning Wi-Fi for DeckBridge hosts. Keep PC & phone on the same network, or use Manual / USB ADB.
           </Text>
         </View>
       ) : (
@@ -407,6 +408,7 @@ export default function PairScreen() {
             </Text>
           </View>
         </View>
+        <BridgeMascot mood={busy ? "happy" : "scanning"} size={44} showBubble />
       </View>
 
       {error && (
@@ -556,7 +558,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#090D15",
   },
   reticleOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: "center",
     alignItems: "center",
     gap: 10,

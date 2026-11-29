@@ -1,8 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import * as Brightness from "expo-brightness";
+import * as Haptics from "expo-haptics";
 import Svg, { Circle } from "react-native-svg";
 import {
   Activity,
+  Battery,
+  BatteryCharging,
   Camera,
   Clock,
   Cpu,
@@ -20,21 +24,32 @@ import {
   SkipBack,
   SkipForward,
   Skull,
+  Sparkles,
+  Sun,
   Terminal,
   Timer,
   Video,
   Volume2,
   VolumeX,
+  Watch,
   Zap,
 } from "lucide-react-native";
 import type { DeckTile, WidgetKind } from "@deckbridge/protocol";
-import { useDeckStore, useTelemetryStore } from "../../store/useDeckStore";
+import {
+  useConnectionStore,
+  useDeckStore,
+  useHealthStore,
+  useTelemetryStore,
+} from "../../store/useDeckStore";
 import { deckClient } from "../../services/deckClient";
 import { useAppTheme, type AppThemeColors } from "../../hooks/useAppTheme";
+import { AnalogClockDial } from "../ClockWidget";
+import { BridgeMascot, type MascotMood } from "../BridgeMascot";
 
 interface TileRendererProps {
   tile: DeckTile;
   onOpenProcessKiller: () => void;
+  onOpenNightClock?: () => void;
 }
 
 function resolveTileIcon(
@@ -58,8 +73,14 @@ function resolveTileIcon(
       return <Volume2 size={size} color={color} />;
     case "volume-x":
       return <VolumeX size={size} color={color} />;
+    case "sun":
+      return <Sun size={size} color={color} />;
     case "play":
       return <Play size={size} color={color} />;
+    case "skip-forward":
+      return <SkipForward size={size} color={color} />;
+    case "skip-back":
+      return <SkipBack size={size} color={color} />;
     case "music":
       return <Music size={size} color={color} />;
     case "cpu":
@@ -72,12 +93,18 @@ function resolveTileIcon(
       return <Activity size={size} color={color} />;
     case "hard-drive":
       return <HardDrive size={size} color={color} />;
+    case "battery":
+      return <Battery size={size} color={color} />;
     case "skull":
       return <Skull size={size} color={color} />;
     case "timer":
       return <Timer size={size} color={color} />;
+    case "watch":
+      return <Watch size={size} color={color} />;
     case "clock":
       return <Clock size={size} color={color} />;
+    case "sparkles":
+      return <Sparkles size={size} color={color} />;
     case "terminal":
       return <Terminal size={size} color={color} />;
     case "globe":
@@ -104,6 +131,7 @@ function resolveTileIcon(
     case "gpu_gauge":
       return <Gauge size={size} color={color} />;
     case "network_meter":
+    case "system_overview":
       return <Activity size={size} color={color} />;
     case "disk_list":
       return <HardDrive size={size} color={color} />;
@@ -111,12 +139,21 @@ function resolveTileIcon(
       return <Skull size={size} color={color} />;
     case "volume_slider":
       return <Volume2 size={size} color={color} />;
+    case "brightness_slider":
+      return <Sun size={size} color={color} />;
     case "media_controller":
       return <Music size={size} color={color} />;
     case "pomodoro_timer":
       return <Timer size={size} color={color} />;
+    case "stopwatch_timer":
+      return <Watch size={size} color={color} />;
     case "clock_badge":
+    case "analog_clock":
       return <Clock size={size} color={color} />;
+    case "companion_bot":
+      return <Sparkles size={size} color={color} />;
+    case "battery_health":
+      return <Battery size={size} color={color} />;
     default:
       return <Zap size={size} color={color} />;
   }
@@ -128,6 +165,139 @@ function formatRate(kbps: number): string {
   }
   return `${kbps} KB/s`;
 }
+
+const TouchSlider = React.memo(
+  ({
+    valuePct,
+    accent,
+    trackColor,
+    thumbBorderColor,
+    disabled = false,
+    minPct = 0,
+    onChange,
+    onCommit,
+  }: {
+    valuePct: number;
+    accent: string;
+    trackColor: string;
+    thumbBorderColor: string;
+    disabled?: boolean;
+    minPct?: number;
+    onChange: (pct: number) => void;
+    onCommit?: (pct: number) => void;
+  }) => {
+    const trackRef = useRef<ComponentRef<typeof View> | null>(null);
+    const metricsRef = useRef({ pageX: 0, width: 1 });
+    const latestPctRef = useRef(valuePct);
+    const [dragging, setDragging] = useState(false);
+
+    const onChangeRef = useRef(onChange);
+    const onCommitRef = useRef(onCommit);
+    onChangeRef.current = onChange;
+    onCommitRef.current = onCommit;
+
+    const clamped = Math.max(minPct, Math.min(100, valuePct));
+
+    const computeFromPageX = (pageX: number, fallbackLocX?: number) => {
+      const { pageX: left, width } = metricsRef.current;
+      let ratio: number;
+      if (width > 10 && left >= 0) {
+        ratio = (pageX - left) / width;
+      } else if (fallbackLocX !== undefined && width > 10) {
+        ratio = fallbackLocX / width;
+      } else {
+        return latestPctRef.current;
+      }
+      const next = Math.round(Math.max(minPct, Math.min(100, ratio * 100)));
+      latestPctRef.current = next;
+      return next;
+    };
+
+    const panResponder = useMemo(
+      () =>
+        PanResponder.create({
+          onStartShouldSetPanResponder: () => !disabled,
+          onMoveShouldSetPanResponder: () => !disabled,
+          onStartShouldSetPanResponderCapture: () => !disabled,
+          onPanResponderTerminationRequest: () => false,
+          onPanResponderGrant: (evt) => {
+            setDragging(true);
+            const pageX = evt.nativeEvent.pageX;
+            const locX = evt.nativeEvent.locationX;
+            trackRef.current?.measureInWindow((x, _y, width) => {
+              if (width > 0) {
+                metricsRef.current = { pageX: x, width };
+                const next = computeFromPageX(pageX, locX);
+                onChangeRef.current(next);
+              }
+            });
+            const immediate = computeFromPageX(pageX, locX);
+            onChangeRef.current(immediate);
+            if (useDeckStore.getState().prefs.hapticsEnabled) {
+              void Haptics.selectionAsync().catch(() => {});
+            }
+          },
+          onPanResponderMove: (evt) => {
+            const next = computeFromPageX(evt.nativeEvent.pageX);
+            onChangeRef.current(next);
+          },
+          onPanResponderRelease: (evt) => {
+            const finalPct = computeFromPageX(evt.nativeEvent.pageX);
+            setDragging(false);
+            onChangeRef.current(finalPct);
+            onCommitRef.current?.(finalPct);
+          },
+          onPanResponderTerminate: () => {
+            setDragging(false);
+            onCommitRef.current?.(latestPctRef.current);
+          },
+        }),
+      [disabled, minPct],
+    );
+
+    return (
+      <View
+        ref={trackRef}
+        onLayout={(e) => {
+          const width = e.nativeEvent.layout.width;
+          if (width > 0) {
+            metricsRef.current.width = width;
+          }
+          trackRef.current?.measureInWindow((x, _y, w) => {
+            if (w > 0) metricsRef.current = { pageX: x, width: w };
+          });
+        }}
+        style={styles.sliderHitArea}
+        {...panResponder.panHandlers}
+      >
+        <View style={[styles.sliderTrack, { backgroundColor: trackColor }]}>
+          <View
+            style={[
+              styles.sliderFill,
+              {
+                width: `${clamped}%`,
+                backgroundColor: accent,
+              },
+            ]}
+          />
+        </View>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.sliderThumb,
+            {
+              left: `${clamped}%`,
+              backgroundColor: "#FFFFFF",
+              borderColor: accent,
+              shadowColor: thumbBorderColor,
+              transform: [{ translateX: -9 }, { scale: dragging ? 1.18 : 1 }],
+            },
+          ]}
+        />
+      </View>
+    );
+  },
+);
 
 const RadialGauge = React.memo(
   ({
@@ -282,6 +452,61 @@ const NetMeterBody = React.memo(
   },
 );
 
+const SystemOverviewBody = React.memo(
+  ({ accent, theme }: { accent: string; theme: AppThemeColors }) => {
+    const cpu = useTelemetryStore((s) => s.cpuLoadPct);
+    const used = useTelemetryStore((s) => s.ramUsedMb);
+    const total = useTelemetryStore((s) => s.ramTotalMb);
+    const gpu = useTelemetryStore((s) => s.gpuLoadPct);
+    const rx = useTelemetryStore((s) => s.netRxKbps);
+    const ramPct = total > 0 ? Math.round((used / total) * 100) : 0;
+
+    return (
+      <View style={styles.overviewBody}>
+        <View style={styles.overviewGrid}>
+          <View style={styles.overviewCell}>
+            <View style={styles.listRow}>
+              <Text style={[styles.overviewKey, { color: theme.muted }]}>CPU</Text>
+              <Text style={[styles.overviewNum, { color: accent }]}>{cpu.toFixed(0)}%</Text>
+            </View>
+            <LinearBar pct={cpu} fillColor={accent} trackColor={theme.pillBg} height={4} />
+          </View>
+          <View style={styles.overviewCell}>
+            <View style={styles.listRow}>
+              <Text style={[styles.overviewKey, { color: theme.muted }]}>RAM</Text>
+              <Text style={[styles.overviewNum, { color: "#A855F7" }]}>{ramPct}%</Text>
+            </View>
+            <LinearBar pct={ramPct} fillColor="#A855F7" trackColor={theme.pillBg} height={4} />
+          </View>
+          <View style={styles.overviewCell}>
+            <View style={styles.listRow}>
+              <Text style={[styles.overviewKey, { color: theme.muted }]}>GPU</Text>
+              <Text style={[styles.overviewNum, { color: theme.success }]}>
+                {gpu !== null ? `${gpu.toFixed(0)}%` : "N/A"}
+              </Text>
+            </View>
+            <LinearBar pct={gpu ?? 0} fillColor={theme.success} trackColor={theme.pillBg} height={4} />
+          </View>
+          <View style={styles.overviewCell}>
+            <View style={styles.listRow}>
+              <Text style={[styles.overviewKey, { color: theme.muted }]}>NET</Text>
+              <Text style={[styles.overviewNum, { color: theme.warning }]} numberOfLines={1}>
+                {formatRate(rx)}
+              </Text>
+            </View>
+            <LinearBar
+              pct={Math.min(100, Math.round((rx / 20_480) * 100))}
+              fillColor={theme.warning}
+              trackColor={theme.pillBg}
+              height={4}
+            />
+          </View>
+        </View>
+      </View>
+    );
+  },
+);
+
 const DiskListBody = React.memo(({ theme, accent }: { theme: AppThemeColors; accent: string }) => {
   const disks = useTelemetryStore((s) => s.disks);
   if (disks.length === 0) {
@@ -355,18 +580,147 @@ const ProcessPreviewBody = React.memo(
 const ClockTileBody = React.memo(({ accent, theme }: { accent: string; theme: AppThemeColors }) => {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 15_000);
+    const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
   const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const dateStr = now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   return (
-    <View style={styles.metricBody}>
-      <Text style={[styles.clockVal, { color: accent }]}>{timeStr}</Text>
-      <Text style={[styles.metricSub, { color: theme.muted }]}>{dateStr}</Text>
+    <View style={styles.gaugeRow}>
+      <View style={styles.gaugeTextCol}>
+        <Text style={[styles.clockVal, { color: accent }]} numberOfLines={1}>
+          {timeStr}
+        </Text>
+        <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+          {dateStr}
+        </Text>
+      </View>
+      <AnalogClockDial
+        date={now}
+        size={44}
+        accent={accent}
+        faceColor={theme.surface}
+        rimColor={theme.border}
+        handColor={theme.text}
+      />
     </View>
   );
 });
+
+const AnalogClockTileBody = React.memo(
+  ({ accent, theme }: { accent: string; theme: AppThemeColors }) => {
+    const [now, setNow] = useState(() => new Date());
+    useEffect(() => {
+      const id = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(id);
+    }, []);
+    const timeSec = now.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const dateStr = now.toLocaleDateString([], {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
+
+    return (
+      <View style={styles.analogRow}>
+        <AnalogClockDial
+          date={now}
+          size={58}
+          accent={accent}
+          faceColor={theme.surface}
+          rimColor={theme.border}
+          handColor={theme.text}
+        />
+        <View style={styles.gaugeTextCol}>
+          <Text style={[styles.analogDigital, { color: theme.text }]} numberOfLines={1}>
+            {timeSec}
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+            {dateStr}
+          </Text>
+        </View>
+      </View>
+    );
+  },
+);
+
+const CompanionBotBody = React.memo(
+  ({ accent, theme }: { accent: string; theme: AppThemeColors }) => {
+    const status = useConnectionStore((s) => s.status);
+    const cpu = useTelemetryStore((s) => s.cpuLoadPct);
+    const gpu = useTelemetryStore((s) => s.gpuLoadPct);
+    const tileStates = useDeckStore((s) => s.tileStates);
+
+    const anyMuted = Object.values(tileStates).some(
+      (st) => st.active === true && st.badge_text?.toLowerCase().includes("muted"),
+    );
+
+    const mood: MascotMood =
+      status !== "connected"
+        ? "sleeping"
+        : anyMuted
+          ? "muted"
+          : cpu >= 80 || (gpu ?? 0) >= 85
+            ? "hot"
+            : "live";
+
+    const statusLine =
+      mood === "sleeping"
+        ? "Standby mode"
+        : mood === "muted"
+          ? "Mic is muted"
+          : mood === "hot"
+            ? `Heavy ${cpu.toFixed(0)}% CPU`
+            : `PC calm · ${cpu.toFixed(0)}%`;
+
+    return (
+      <View style={styles.gaugeRow}>
+        <View style={styles.gaugeTextCol}>
+          <Text style={[styles.companionMood, { color: theme.text }]} numberOfLines={1}>
+            {mood.toUpperCase()}
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+            {statusLine}
+          </Text>
+        </View>
+        <BridgeMascot mood={mood} size={50} accentColor={accent} showBubble />
+      </View>
+    );
+  },
+);
+
+const BatteryHealthBody = React.memo(
+  ({ accent, theme }: { accent: string; theme: AppThemeColors }) => {
+    const batteryPct = useHealthStore((s) => s.batteryPct);
+    const isCharging = useHealthStore((s) => s.isCharging);
+    const tempCelsius = useHealthStore((s) => s.tempCelsius);
+    const ambientLux = useHealthStore((s) => s.ambientLux);
+
+    return (
+      <View style={styles.gaugeRow}>
+        <View style={styles.gaugeTextCol}>
+          <Text style={[styles.metricValue, { color: isCharging ? theme.success : theme.text }]}>
+            {batteryPct}%
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+            {isCharging ? "Charging" : "Battery"}
+            {tempCelsius !== null ? ` · ${tempCelsius.toFixed(0)}°C` : ""}
+            {ambientLux !== null ? ` · ${ambientLux.toFixed(0)}lx` : ""}
+          </Text>
+        </View>
+        <RadialGauge
+          pct={batteryPct}
+          accent={isCharging ? theme.success : accent}
+          trackColor={theme.pillBg}
+        />
+      </View>
+    );
+  },
+);
 
 const PomodoroTileBody = React.memo(
   ({
@@ -375,391 +729,587 @@ const PomodoroTileBody = React.memo(
     running,
     phase,
     secondsLeft,
+    focusMins,
+    onChangeMins,
   }: {
     accent: string;
     theme: AppThemeColors;
     running: boolean;
     phase: "focus" | "break";
     secondsLeft: number;
+    focusMins: number;
+    onChangeMins: (mins: number) => void;
   }) => {
     const mins = Math.floor(secondsLeft / 60);
     const secs = secondsLeft % 60;
     const formatted = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    const totalSecs = (phase === "focus" ? focusMins : 5) * 60;
+    const pct = totalSecs > 0 ? Math.round(((totalSecs - secondsLeft) / totalSecs) * 100) : 0;
+
     return (
       <View style={styles.metricBody}>
-        <Text style={[styles.clockVal, { color: running ? accent : theme.text }]}>{formatted}</Text>
-        <Text style={[styles.metricSub, { color: running ? accent : theme.muted }]}>
-          {running ? `${phase.toUpperCase()} · Tap pause` : "Tap start · Hold reset"}
-        </Text>
+        <View style={styles.listRow}>
+          <Text style={[styles.clockVal, { color: running ? accent : theme.text }]}>
+            {formatted}
+          </Text>
+          <Text style={[styles.metricSub, { color: running ? accent : theme.muted }]}>
+            {running ? phase.toUpperCase() : "TAP START"}
+          </Text>
+        </View>
+        {!running ? (
+          <TouchSlider
+            valuePct={Math.round(((focusMins - 5) / 55) * 100)}
+            accent={accent}
+            trackColor={theme.pillBg}
+            thumbBorderColor={theme.card}
+            onChange={(sliderPct) => {
+              const nextMins = Math.round(5 + (sliderPct / 100) * 55);
+              onChangeMins(Math.max(5, Math.min(60, nextMins)));
+            }}
+          />
+        ) : (
+          <LinearBar pct={pct} fillColor={accent} trackColor={theme.pillBg} height={4} />
+        )}
       </View>
     );
   },
 );
 
-export const TileRenderer = React.memo(({ tile, onOpenProcessKiller }: TileRendererProps) => {
-  const [volumePct, setVolumePct] = useState(50);
-  const [pomoRunning, setPomoRunning] = useState(false);
-  const [pomoPhase, setPomoPhase] = useState<"focus" | "break">("focus");
-  const [pomoSecs, setPomoSecs] = useState(25 * 60);
+export const TileRenderer = React.memo(
+  ({ tile, onOpenProcessKiller, onOpenNightClock }: TileRendererProps) => {
+    const [volumePct, setVolumePct] = useState(50);
+    const [brightnessPct, setBrightnessPct] = useState(65);
+    const [pomoMins, setPomoMins] = useState(25);
+    const [pomoRunning, setPomoRunning] = useState(false);
+    const [pomoPhase, setPomoPhase] = useState<"focus" | "break">("focus");
+    const [pomoSecs, setPomoSecs] = useState(25 * 60);
+    const [swRunning, setSwRunning] = useState(false);
+    const [swElapsedMs, setSwElapsedMs] = useState(0);
 
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const theme = useAppTheme();
-  const tileState = useDeckStore((s) => s.tileStates[tile.id]);
-  const accent = tile.accent_hex || theme.accent;
-  const isActive = Boolean(tileState?.active);
-  const isMicAction = tile.action_id === "system.mic_mute";
+    const lastVolSentMs = useRef(0);
+    const scaleAnim = useRef(new Animated.Value(1)).current;
+    const theme = useAppTheme();
+    const tileState = useDeckStore((s) => s.tileStates[tile.id]);
+    const accent = tile.accent_hex || theme.accent;
+    const isActive = Boolean(tileState?.active);
+    const isMicAction = tile.action_id === "system.mic_mute";
 
-  useEffect(() => {
-    if (tile.widget !== "pomodoro_timer" || !pomoRunning) return;
-    const timer = setInterval(() => {
-      setPomoSecs((prev) => {
-        if (prev > 1) return prev - 1;
-        const nextPhase = pomoPhase === "focus" ? "break" : "focus";
-        setPomoPhase(nextPhase);
-        return nextPhase === "focus" ? 25 * 60 : 5 * 60;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [tile.widget, pomoRunning, pomoPhase]);
+    useEffect(() => {
+      if (tile.widget !== "brightness_slider") return;
+      void Brightness.getBrightnessAsync()
+        .then((b) => {
+          if (b >= 0) setBrightnessPct(Math.max(2, Math.min(100, Math.round(b * 100))));
+        })
+        .catch(() => {});
+    }, [tile.widget]);
 
-  const animatePress = (down: boolean) => {
-    Animated.spring(scaleAnim, {
-      toValue: down ? 0.96 : 1,
-      useNativeDriver: true,
-      speed: 45,
-      bounciness: 4,
-    }).start();
-  };
+    useEffect(() => {
+      if (tile.widget !== "pomodoro_timer" || !pomoRunning) return;
+      const timer = setInterval(() => {
+        setPomoSecs((prev) => {
+          if (prev > 1) return prev - 1;
+          const nextPhase = pomoPhase === "focus" ? "break" : "focus";
+          setPomoPhase(nextPhase);
+          return nextPhase === "focus" ? pomoMins * 60 : 5 * 60;
+        });
+      }, 1000);
+      return () => clearInterval(timer);
+    }, [tile.widget, pomoRunning, pomoPhase, pomoMins]);
 
-  const tileIcon = resolveTileIcon(
-    tile.icon,
-    tile.widget,
-    isActive ? theme.danger : accent,
-    17,
-    isMicAction,
-    isActive,
-  );
+    useEffect(() => {
+      if (tile.widget !== "stopwatch_timer" || !swRunning) return;
+      const timer = setInterval(() => {
+        setSwElapsedMs((prev) => prev + 100);
+      }, 100);
+      return () => clearInterval(timer);
+    }, [tile.widget, swRunning]);
 
-  if (tile.widget === "media_controller") {
-    return (
-      <View
-        style={[
-          styles.tile,
-          {
-            backgroundColor: theme.tile,
-            borderColor: theme.border,
-          },
-        ]}
-      >
-        <View style={[styles.accentRail, { backgroundColor: accent }]} />
-        <View style={styles.headerRow}>
-          <View style={[styles.iconChip, { backgroundColor: `${accent}20` }]}>{tileIcon}</View>
-          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
-            {tile.label}
-          </Text>
-          <View style={[styles.statePill, { backgroundColor: theme.pillBg }]}>
-            <Text style={[styles.statePillText, { color: theme.muted }]}>TRANSPORT</Text>
-          </View>
-        </View>
-
-        <View style={styles.mediaControls}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.mediaBtn,
-              {
-                backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                borderColor: theme.border,
-              },
-            ]}
-            onPress={() => void deckClient.invokeAction("system.media_prev")}
-          >
-            <SkipBack size={19} color={theme.textSecondary} />
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.mediaPrimaryBtn,
-              {
-                backgroundColor: pressed ? accent : `${accent}29`,
-                borderColor: `${accent}88`,
-              },
-            ]}
-            onPress={() => void deckClient.invokeAction("system.media_play_pause")}
-          >
-            <Play size={21} color={accent} fill={`${accent}44`} />
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.mediaBtn,
-              {
-                backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                borderColor: theme.border,
-              },
-            ]}
-            onPress={() => void deckClient.invokeAction("system.media_next")}
-          >
-            <SkipForward size={19} color={theme.textSecondary} />
-          </Pressable>
-        </View>
-      </View>
-    );
-  }
-
-  if (tile.widget === "volume_slider") {
-    const isMuted = Boolean(tileState?.active);
-    const step = (delta: number) => {
-      const next = Math.max(0, Math.min(100, volumePct + delta));
-      setVolumePct(next);
-      void deckClient.invokeAction("system.volume_set", { kind: "volume_set", level_pct: next });
+    const animatePress = (down: boolean) => {
+      Animated.spring(scaleAnim, {
+        toValue: down ? 0.96 : 1,
+        useNativeDriver: true,
+        speed: 45,
+        bounciness: 4,
+      }).start();
     };
 
-    return (
-      <View
-        style={[
-          styles.tile,
-          {
-            backgroundColor: isMuted ? theme.dangerBg : theme.tile,
-            borderColor: isMuted ? theme.dangerBorder : theme.border,
-          },
-        ]}
-      >
-        <View style={[styles.accentRail, { backgroundColor: isMuted ? theme.danger : accent }]} />
-        <View style={styles.headerRow}>
-          <View
-            style={[
-              styles.iconChip,
-              { backgroundColor: isMuted ? `${theme.danger}24` : `${accent}20` },
-            ]}
-          >
-            {isMuted ? <VolumeX size={16} color={theme.danger} /> : tileIcon}
-          </View>
-          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
-            {tile.label}
-          </Text>
-          <Text
-            style={[
-              styles.volBadge,
-              { color: isMuted ? theme.dangerText : accent },
-            ]}
-          >
-            {isMuted ? "MUTED" : `${volumePct}%`}
-          </Text>
-        </View>
+    const sendVolume = (pct: number, force = false) => {
+      const now = Date.now();
+      if (!force && now - lastVolSentMs.current < 85) return;
+      lastVolSentMs.current = now;
+      void deckClient.invokeAction("system.volume_set", {
+        kind: "volume_set",
+        level_pct: pct,
+      });
+    };
 
-        <View style={styles.volTrackWrap}>
-          <LinearBar
-            pct={isMuted ? 0 : volumePct}
-            fillColor={isMuted ? theme.danger : accent}
-            trackColor={theme.pillBg}
-            height={5}
-          />
-          <View style={styles.volControls}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.volStepBtn,
-                { backgroundColor: pressed ? theme.tilePressed : theme.pillBg },
-              ]}
-              onPress={() => step(-10)}
-            >
-              <Text style={[styles.volStepText, { color: theme.text }]}>−</Text>
-            </Pressable>
+    const applyPhoneBrightness = (pct: number) => {
+      const clamped = Math.max(2, Math.min(100, pct));
+      setBrightnessPct(clamped);
+      void Brightness.setBrightnessAsync(clamped / 100).catch(() => {});
+    };
 
-            <Pressable
-              style={({ pressed }) => [
-                styles.volMuteBtn,
-                {
-                  backgroundColor: isMuted
-                    ? theme.danger
-                    : pressed
-                      ? theme.tilePressed
-                      : theme.pillBg,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.mute")}
-            >
-              <VolumeX size={16} color={isMuted ? "#FFFFFF" : theme.dangerText} />
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.volStepBtn,
-                { backgroundColor: pressed ? theme.tilePressed : theme.pillBg },
-              ]}
-              onPress={() => step(10)}
-            >
-              <Text style={[styles.volStepText, { color: theme.text }]}>+</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+    const tileIcon = resolveTileIcon(
+      tile.icon,
+      tile.widget,
+      isActive ? theme.danger : accent,
+      17,
+      isMicAction,
+      isActive,
     );
-  }
 
-  const isPassive =
-    tile.widget === "cpu_gauge" ||
-    tile.widget === "ram_gauge" ||
-    tile.widget === "gpu_gauge" ||
-    tile.widget === "network_meter" ||
-    tile.widget === "disk_list" ||
-    tile.widget === "clock_badge";
-
-  const handlePress = () => {
-    if (tile.widget === "process_killer") {
-      onOpenProcessKiller();
-      return;
-    }
-    if (tile.widget === "pomodoro_timer") {
-      setPomoRunning((r) => !r);
-    }
-    if (tile.action_id) {
-      void deckClient.invokeAction(tile.action_id);
-    }
-  };
-
-  const handleLongPress = () => {
-    if (tile.widget === "pomodoro_timer") {
-      setPomoRunning(false);
-      setPomoPhase("focus");
-      setPomoSecs(25 * 60);
-    }
-  };
-
-  const borderColor = isActive
-    ? theme.danger
-    : tile.widget === "toggle_button" && tileState?.active === false
-      ? `${theme.success}77`
-      : theme.border;
-
-  const surfaceColor = isActive ? theme.dangerBg : theme.tile;
-
-  return (
-    <Animated.View style={[styles.animWrap, { transform: [{ scale: scaleAnim }] }]}>
-      <Pressable
-        disabled={isPassive && !tile.action_id}
-        onPress={handlePress}
-        onLongPress={handleLongPress}
-        onPressIn={() => !isPassive && animatePress(true)}
-        onPressOut={() => !isPassive && animatePress(false)}
-        style={({ pressed }) => [
-          styles.tile,
-          {
-            borderColor,
-            backgroundColor: pressed && !isPassive ? theme.tilePressed : surfaceColor,
-          },
-        ]}
-      >
+    if (tile.widget === "media_controller") {
+      return (
         <View
           style={[
-            styles.accentRail,
-            { backgroundColor: isActive ? theme.danger : accent },
+            styles.tile,
+            {
+              backgroundColor: theme.tile,
+              borderColor: theme.border,
+            },
           ]}
-        />
+        >
+          <View style={[styles.accentRail, { backgroundColor: accent }]} />
+          <View style={styles.headerRow}>
+            <View style={[styles.iconChip, { backgroundColor: `${accent}20` }]}>{tileIcon}</View>
+            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+              {tile.label}
+            </Text>
+            <View style={[styles.statePill, { backgroundColor: theme.pillBg }]}>
+              <Text style={[styles.statePillText, { color: theme.muted }]}>TRANSPORT</Text>
+            </View>
+          </View>
 
-        <View style={styles.headerRow}>
+          <View style={styles.mediaControls}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.mediaBtn,
+                {
+                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => void deckClient.invokeAction("system.media_prev")}
+            >
+              <SkipBack size={19} color={theme.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.mediaPrimaryBtn,
+                {
+                  backgroundColor: pressed ? accent : `${accent}29`,
+                  borderColor: `${accent}88`,
+                },
+              ]}
+              onPress={() => void deckClient.invokeAction("system.media_play_pause")}
+            >
+              <Play size={21} color={accent} fill={`${accent}44`} />
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.mediaBtn,
+                {
+                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => void deckClient.invokeAction("system.media_next")}
+            >
+              <SkipForward size={19} color={theme.textSecondary} />
+            </Pressable>
+          </View>
+        </View>
+      );
+    }
+
+    if (tile.widget === "volume_slider") {
+      const isMuted = Boolean(tileState?.active);
+      const step = (delta: number) => {
+        const next = Math.max(0, Math.min(100, volumePct + delta));
+        setVolumePct(next);
+        sendVolume(next, true);
+      };
+
+      return (
+        <View
+          style={[
+            styles.tile,
+            {
+              backgroundColor: isMuted ? theme.dangerBg : theme.tile,
+              borderColor: isMuted ? theme.dangerBorder : theme.border,
+            },
+          ]}
+        >
+          <View
+            style={[styles.accentRail, { backgroundColor: isMuted ? theme.danger : accent }]}
+          />
+          <View style={styles.headerRow}>
+            <Pressable
+              onPress={() => void deckClient.invokeAction("system.mute")}
+              style={[
+                styles.iconChip,
+                { backgroundColor: isMuted ? `${theme.danger}24` : `${accent}20` },
+              ]}
+            >
+              {isMuted ? <VolumeX size={16} color={theme.danger} /> : tileIcon}
+            </Pressable>
+            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+              {tile.label}
+            </Text>
+            <Pressable onPress={() => void deckClient.invokeAction("system.mute")}>
+              <Text
+                style={[
+                  styles.volBadge,
+                  { color: isMuted ? theme.dangerText : accent },
+                ]}
+              >
+                {isMuted ? "MUTED" : `${volumePct}%`}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.sliderWrap}>
+            <TouchSlider
+              valuePct={isMuted ? 0 : volumePct}
+              accent={isMuted ? theme.danger : accent}
+              trackColor={theme.pillBg}
+              thumbBorderColor={theme.card}
+              onChange={(pct) => {
+                setVolumePct(pct);
+                sendVolume(pct, false);
+              }}
+              onCommit={(pct) => {
+                setVolumePct(pct);
+                sendVolume(pct, true);
+              }}
+            />
+
+            <View style={styles.volControls}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.volStepBtn,
+                  { backgroundColor: pressed ? theme.tilePressed : theme.pillBg },
+                ]}
+                onPress={() => step(-10)}
+              >
+                <Text style={[styles.volStepText, { color: theme.text }]}>−</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.volMuteBtn,
+                  {
+                    backgroundColor: isMuted
+                      ? theme.danger
+                      : pressed
+                        ? theme.tilePressed
+                        : theme.pillBg,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.mute")}
+              >
+                <VolumeX size={14} color={isMuted ? "#FFFFFF" : theme.dangerText} />
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.volStepBtn,
+                  { backgroundColor: pressed ? theme.tilePressed : theme.pillBg },
+                ]}
+                onPress={() => step(10)}
+              >
+                <Text style={[styles.volStepText, { color: theme.text }]}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    if (tile.widget === "brightness_slider") {
+      return (
+        <View
+          style={[
+            styles.tile,
+            {
+              backgroundColor: theme.tile,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <View style={[styles.accentRail, { backgroundColor: accent }]} />
+          <View style={styles.headerRow}>
+            <View style={[styles.iconChip, { backgroundColor: `${accent}20` }]}>{tileIcon}</View>
+            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+              {tile.label}
+            </Text>
+            <Text style={[styles.volBadge, { color: accent }]}>{brightnessPct}%</Text>
+          </View>
+
+          <View style={styles.sliderWrap}>
+            <TouchSlider
+              valuePct={brightnessPct}
+              minPct={2}
+              accent={accent}
+              trackColor={theme.pillBg}
+              thumbBorderColor={theme.card}
+              onChange={(pct) => applyPhoneBrightness(pct)}
+              onCommit={(pct) => applyPhoneBrightness(pct)}
+            />
+
+            <View style={styles.volControls}>
+              {[20, 55, 100].map((preset) => (
+                <Pressable
+                  key={preset}
+                  style={({ pressed }) => [
+                    styles.volStepBtn,
+                    {
+                      backgroundColor:
+                        Math.abs(brightnessPct - preset) <= 4
+                          ? `${accent}26`
+                          : pressed
+                            ? theme.tilePressed
+                            : theme.pillBg,
+                    },
+                  ]}
+                  onPress={() => applyPhoneBrightness(preset)}
+                >
+                  <Text
+                    style={[
+                      styles.presetMiniText,
+                      { color: Math.abs(brightnessPct - preset) <= 4 ? accent : theme.textSecondary },
+                    ]}
+                  >
+                    {preset}%
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    const isPassive =
+      tile.widget === "cpu_gauge" ||
+      tile.widget === "ram_gauge" ||
+      tile.widget === "gpu_gauge" ||
+      tile.widget === "network_meter" ||
+      tile.widget === "disk_list" ||
+      tile.widget === "system_overview" ||
+      tile.widget === "clock_badge" ||
+      tile.widget === "analog_clock" ||
+      tile.widget === "companion_bot";
+
+    const handlePress = () => {
+      if (tile.widget === "process_killer") {
+        onOpenProcessKiller();
+        return;
+      }
+      if (tile.widget === "battery_health") {
+        onOpenNightClock?.();
+        return;
+      }
+      if (tile.widget === "pomodoro_timer") {
+        setPomoRunning((r) => !r);
+      }
+      if (tile.widget === "stopwatch_timer") {
+        setSwRunning((r) => !r);
+      }
+      if (tile.action_id) {
+        void deckClient.invokeAction(tile.action_id);
+      }
+    };
+
+    const handleLongPress = () => {
+      if (tile.widget === "pomodoro_timer") {
+        setPomoRunning(false);
+        setPomoPhase("focus");
+        setPomoSecs(pomoMins * 60);
+      } else if (tile.widget === "stopwatch_timer") {
+        setSwRunning(false);
+        setSwElapsedMs(0);
+      }
+    };
+
+    const borderColor = isActive
+      ? theme.danger
+      : tile.widget === "toggle_button" && tileState?.active === false
+        ? `${theme.success}77`
+        : theme.border;
+
+    const surfaceColor = isActive ? theme.dangerBg : theme.tile;
+
+    const swTotalSecs = Math.floor(swElapsedMs / 1000);
+    const swMins = Math.floor(swTotalSecs / 60);
+    const swRemSecs = swTotalSecs % 60;
+    const swTenths = Math.floor((swElapsedMs % 1000) / 100);
+    const swDisplay = `${String(swMins).padStart(2, "0")}:${String(swRemSecs).padStart(2, "0")}.${swTenths}`;
+
+    return (
+      <Animated.View style={[styles.animWrap, { transform: [{ scale: scaleAnim }] }]}>
+        <Pressable
+          disabled={isPassive && !tile.action_id && tile.widget !== "companion_bot"}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+          onPressIn={() => !isPassive && animatePress(true)}
+          onPressOut={() => !isPassive && animatePress(false)}
+          style={({ pressed }) => [
+            styles.tile,
+            {
+              borderColor,
+              backgroundColor: pressed && !isPassive ? theme.tilePressed : surfaceColor,
+            },
+          ]}
+        >
           <View
             style={[
-              styles.iconChip,
-              {
-                backgroundColor: isActive ? `${theme.danger}24` : `${accent}1E`,
-              },
+              styles.accentRail,
+              { backgroundColor: isActive ? theme.danger : accent },
             ]}
-          >
-            {tileIcon}
-          </View>
-          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
-            {tile.label}
-          </Text>
+          />
 
-          {tile.widget === "toggle_button" && (
+          <View style={styles.headerRow}>
             <View
               style={[
-                styles.ledPill,
+                styles.iconChip,
                 {
-                  backgroundColor: isActive
-                    ? "rgba(239, 68, 68, 0.22)"
-                    : tileState?.active === false
-                      ? theme.successBg
-                      : theme.pillBg,
+                  backgroundColor: isActive ? `${theme.danger}24` : `${accent}1E`,
                 },
               ]}
             >
+              {tile.widget === "battery_health" ? (
+                useHealthStore.getState().isCharging ? (
+                  <BatteryCharging size={16} color={theme.success} />
+                ) : (
+                  tileIcon
+                )
+              ) : (
+                tileIcon
+              )}
+            </View>
+            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+              {tile.label}
+            </Text>
+
+            {tile.widget === "toggle_button" && (
               <View
                 style={[
-                  styles.ledDot,
+                  styles.ledPill,
                   {
                     backgroundColor: isActive
-                      ? theme.danger
+                      ? "rgba(239, 68, 68, 0.22)"
                       : tileState?.active === false
-                        ? theme.success
-                        : theme.muted,
-                  },
-                ]}
-              />
-              <Text
-                style={[
-                  styles.ledText,
-                  {
-                    color: isActive
-                      ? theme.dangerText
-                      : tileState?.active === false
-                        ? theme.success
-                        : theme.muted,
+                        ? theme.successBg
+                        : theme.pillBg,
                   },
                 ]}
               >
-                {isActive ? "MUTED" : tileState?.active === false ? "LIVE" : "READY"}
-              </Text>
-            </View>
-          )}
-
-          {tile.widget === "process_killer" && (
-            <View style={[styles.statePill, { backgroundColor: theme.dangerBg }]}>
-              <Text style={[styles.statePillText, { color: theme.dangerText }]}>INSPECT</Text>
-            </View>
-          )}
-        </View>
-
-        {tile.widget === "cpu_gauge" && <CpuGaugeBody accent={accent} theme={theme} />}
-        {tile.widget === "ram_gauge" && <RamGaugeBody accent={accent} theme={theme} />}
-        {tile.widget === "gpu_gauge" && <GpuGaugeBody accent={accent} theme={theme} />}
-        {tile.widget === "network_meter" && <NetMeterBody theme={theme} />}
-        {tile.widget === "disk_list" && <DiskListBody theme={theme} accent={accent} />}
-        {tile.widget === "process_killer" && <ProcessPreviewBody theme={theme} accent={accent} />}
-        {tile.widget === "clock_badge" && <ClockTileBody accent={accent} theme={theme} />}
-        {tile.widget === "pomodoro_timer" && (
-          <PomodoroTileBody
-            accent={accent}
-            theme={theme}
-            running={pomoRunning}
-            phase={pomoPhase}
-            secondsLeft={pomoSecs}
-          />
-        )}
-
-        {(tile.widget === "action_button" || tile.widget === "toggle_button") && (
-          <View style={styles.actionFooter}>
-            <Text style={[styles.actionHint, { color: isActive ? theme.dangerText : theme.muted }]} numberOfLines={1}>
-              {tileState?.badge_text ??
-                (tile.widget === "toggle_button"
-                  ? "Tap to toggle"
-                  : tile.action_id
-                    ? "Tap to run"
-                    : "Unassigned")}
-            </Text>
-            {tileState?.exit_code !== null && tileState?.exit_code !== undefined && (
-              <View style={[styles.codeBadge, { backgroundColor: theme.pillBg }]}>
-                <Text style={[styles.codeText, { color: theme.textSecondary }]}>
-                  exit {tileState.exit_code}
+                <View
+                  style={[
+                    styles.ledDot,
+                    {
+                      backgroundColor: isActive
+                        ? theme.danger
+                        : tileState?.active === false
+                          ? theme.success
+                          : theme.muted,
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.ledText,
+                    {
+                      color: isActive
+                        ? theme.dangerText
+                        : tileState?.active === false
+                          ? theme.success
+                          : theme.muted,
+                    },
+                  ]}
+                >
+                  {isActive ? "MUTED" : tileState?.active === false ? "LIVE" : "READY"}
                 </Text>
               </View>
             )}
+
+            {tile.widget === "process_killer" && (
+              <View style={[styles.statePill, { backgroundColor: theme.dangerBg }]}>
+                <Text style={[styles.statePillText, { color: theme.dangerText }]}>INSPECT</Text>
+              </View>
+            )}
           </View>
-        )}
-      </Pressable>
-    </Animated.View>
-  );
-});
+
+          {tile.widget === "cpu_gauge" && <CpuGaugeBody accent={accent} theme={theme} />}
+          {tile.widget === "ram_gauge" && <RamGaugeBody accent={accent} theme={theme} />}
+          {tile.widget === "gpu_gauge" && <GpuGaugeBody accent={accent} theme={theme} />}
+          {tile.widget === "network_meter" && <NetMeterBody theme={theme} />}
+          {tile.widget === "system_overview" && (
+            <SystemOverviewBody accent={accent} theme={theme} />
+          )}
+          {tile.widget === "disk_list" && <DiskListBody theme={theme} accent={accent} />}
+          {tile.widget === "process_killer" && <ProcessPreviewBody theme={theme} accent={accent} />}
+          {tile.widget === "clock_badge" && <ClockTileBody accent={accent} theme={theme} />}
+          {tile.widget === "analog_clock" && (
+            <AnalogClockTileBody accent={accent} theme={theme} />
+          )}
+          {tile.widget === "companion_bot" && <CompanionBotBody accent={accent} theme={theme} />}
+          {tile.widget === "battery_health" && <BatteryHealthBody accent={accent} theme={theme} />}
+          {tile.widget === "stopwatch_timer" && (
+            <View style={styles.metricBody}>
+              <Text style={[styles.clockVal, { color: swRunning ? accent : theme.text }]}>
+                {swDisplay}
+              </Text>
+              <Text style={[styles.metricSub, { color: swRunning ? accent : theme.muted }]}>
+                {swRunning ? "RUNNING · Tap pause" : "Tap start · Hold reset"}
+              </Text>
+            </View>
+          )}
+          {tile.widget === "pomodoro_timer" && (
+            <PomodoroTileBody
+              accent={accent}
+              theme={theme}
+              running={pomoRunning}
+              phase={pomoPhase}
+              secondsLeft={pomoSecs}
+              focusMins={pomoMins}
+              onChangeMins={(m) => {
+                setPomoMins(m);
+                setPomoSecs(m * 60);
+              }}
+            />
+          )}
+
+          {(tile.widget === "action_button" || tile.widget === "toggle_button") && (
+            <View style={styles.actionFooter}>
+              <Text
+                style={[styles.actionHint, { color: isActive ? theme.dangerText : theme.muted }]}
+                numberOfLines={1}
+              >
+                {tileState?.badge_text ??
+                  (tile.widget === "toggle_button"
+                    ? "Tap to toggle"
+                    : tile.action_id
+                      ? "Tap to run"
+                      : "Unassigned")}
+              </Text>
+              {tileState?.exit_code !== null && tileState?.exit_code !== undefined && (
+                <View style={[styles.codeBadge, { backgroundColor: theme.pillBg }]}>
+                  <Text style={[styles.codeText, { color: theme.textSecondary }]}>
+                    exit {tileState.exit_code}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </Pressable>
+      </Animated.View>
+    );
+  },
+);
 
 const styles = StyleSheet.create({
   animWrap: {
@@ -836,12 +1386,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 6,
   },
+  analogRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   gaugeTextCol: {
     flex: 1,
     justifyContent: "flex-end",
   },
   metricBody: {
     justifyContent: "flex-end",
+    gap: 2,
   },
   metricValue: {
     fontSize: 22,
@@ -849,9 +1406,19 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   clockVal: {
-    fontSize: 24,
+    fontSize: 21,
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
+  },
+  analogDigital: {
+    fontSize: 17,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  companionMood: {
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.5,
   },
   metricSub: {
     fontSize: 10.5,
@@ -864,6 +1431,31 @@ const styles = StyleSheet.create({
   },
   barFill: {
     height: "100%",
+  },
+  sliderWrap: {
+    gap: 5,
+  },
+  sliderHitArea: {
+    height: 26,
+    justifyContent: "center",
+    position: "relative",
+  },
+  sliderTrack: {
+    height: 8,
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  sliderFill: {
+    height: "100%",
+    borderRadius: 99,
+  },
+  sliderThumb: {
+    position: "absolute",
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2.5,
+    elevation: 3,
   },
   netBody: {
     justifyContent: "flex-end",
@@ -882,6 +1474,28 @@ const styles = StyleSheet.create({
   netVal: {
     fontSize: 12.5,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  overviewBody: {
+    justifyContent: "flex-end",
+  },
+  overviewGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  overviewCell: {
+    width: "46%",
+    flexGrow: 1,
+    gap: 3,
+  },
+  overviewKey: {
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  overviewNum: {
+    fontSize: 11.5,
+    fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
   listBody: {
@@ -945,9 +1559,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-  volTrackWrap: {
-    gap: 7,
-  },
   volControls: {
     flexDirection: "row",
     gap: 6,
@@ -955,21 +1566,26 @@ const styles = StyleSheet.create({
   },
   volStepBtn: {
     flex: 1,
-    height: 36,
-    borderRadius: 10,
+    height: 28,
+    borderRadius: 8,
     justifyContent: "center",
     alignItems: "center",
   },
   volMuteBtn: {
     flex: 1,
-    height: 36,
-    borderRadius: 10,
+    height: 28,
+    borderRadius: 8,
     justifyContent: "center",
     alignItems: "center",
   },
   volStepText: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "700",
+  },
+  presetMiniText: {
+    fontSize: 10,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   actionFooter: {
     flexDirection: "row",

@@ -18,8 +18,10 @@ DeckBridge is architected as a **Tauri v2 desktop application with a pure Rust b
 | [SCREENS.md](./SCREENS.md) | Complete UI screen, modal, system-tray, widget, and navigation specification for both the Desktop app and the Android Mobile app | Frontend, Mobile, UX Designers |
 | [PROTOCOL.md](./PROTOCOL.md) | Complete Rust/TypeScript wire contract (`deckbridge-protocol`), HTTP pairing & health endpoints, localhost developer webhook API, WebSocket close codes, and `cargo xtask codegen` workflow | Rust, Desktop UI, Mobile Developers |
 | [SECURITY.md](./SECURITY.md) | Threat model, network boundary isolation, pairing cryptography, zero-shell-execution rule, Tauri v2 capabilities ACL, and Android transport/Keystore security | Security Reviewers, Maintainers |
-| [LOCAL_DEV_AND_TESTING.md](./LOCAL_DEV_AND_TESTING.md) | Step-by-step instructions to install dependencies, start every service, test endpoints manually, and run test suites on Windows, Linux, macOS, and Android | All Contributors, QA |
+| [LOCAL_DEV_AND_TESTING.md](./LOCAL_DEV_AND_TESTING.md) | Step-by-step instructions to install dependencies, start every service, locate built binaries/APKs, and run tests | All Contributors, QA |
 | [CI_CD_AND_RELEASE.md](./CI_CD_AND_RELEASE.md) | PR validation checks, Rust/TS codegen drift enforcement, multi-OS Tauri build matrix, `latest.json` auto-updater signing, SignPath.io, and Android APK release pipeline | DevOps, Release Maintainers |
+| [features/](./features/README.md) | Feature-by-feature engineering docs explaining **why**, **how**, libraries/APIs used, and key implementation files | All Engineers |
+| [bugs/](./bugs/README.md) | Postmortems & root-cause fix documentation for resolved platform, build, audio, and CI issues | Maintainers, Contributors |
 
 ---
 

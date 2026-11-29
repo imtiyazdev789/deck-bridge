@@ -1,13 +1,30 @@
-import { useEffect } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { ActivityIndicator, Animated, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { loadCredentials } from "../storage/auth";
 import { deckClient } from "../services/deckClient";
+import { BridgeMascot } from "../components/BridgeMascot";
 
 export default function IndexScreen() {
   const router = useRouter();
+  const fade = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.88)).current;
 
   useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fade, {
+        toValue: 1,
+        duration: 380,
+        useNativeDriver: true,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 6,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
     void (async () => {
       const creds = await loadCredentials();
       if (creds) {
@@ -17,15 +34,21 @@ export default function IndexScreen() {
         router.replace("/pair");
       }
     })();
-  }, [router]);
+  }, [router, fade, scale]);
 
   return (
     <View style={styles.root}>
-      <View style={styles.logoFrame}>
-        <Image source={require("../assets/icon.png")} style={styles.logo} />
-      </View>
-      <Text style={styles.brand}>DeckBridge</Text>
-      <ActivityIndicator size="small" color="#38BDF8" style={styles.spinner} />
+      <Animated.View
+        style={[
+          styles.hero,
+          { opacity: fade, transform: [{ scale }] },
+        ]}
+      >
+        <BridgeMascot mood="live" size={88} />
+        <Text style={styles.brand}>DeckBridge</Text>
+        <Text style={styles.sub}>Syncing bridge core...</Text>
+        <ActivityIndicator size="small" color="#38BDF8" style={styles.spinner} />
+      </Animated.View>
     </View>
   );
 }
@@ -37,29 +60,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  logoFrame: {
-    width: 84,
-    height: 84,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "rgba(56, 189, 248, 0.35)",
-    backgroundColor: "#0C101B",
-    overflow: "hidden",
-    justifyContent: "center",
+  hero: {
     alignItems: "center",
-  },
-  logo: {
-    width: 84,
-    height: 84,
   },
   brand: {
     marginTop: 14,
     color: "#F8FAFC",
-    fontSize: 18,
-    fontWeight: "700",
+    fontSize: 20,
+    fontWeight: "800",
     letterSpacing: 0.4,
   },
+  sub: {
+    marginTop: 4,
+    color: "#64748B",
+    fontSize: 12,
+    fontWeight: "600",
+  },
   spinner: {
-    marginTop: 18,
+    marginTop: 16,
   },
 });

@@ -188,8 +188,8 @@ fn send_vk(vk: VIRTUAL_KEY) -> CoreResult<()> {
 impl PlatformAdapter for WindowsAdapter {
     fn set_volume_pct(&self, pct: u8) -> CoreResult<()> {
         let scalar = (pct.min(100) as f32) / 100.0;
-        with_endpoint_volume(eRender, |vol| {
-            unsafe { vol.SetMasterVolumeLevelScalar(scalar, std::ptr::null()) }
+        with_endpoint_volume(eRender, |vol| unsafe {
+            vol.SetMasterVolumeLevelScalar(scalar, std::ptr::null())
         })
     }
 

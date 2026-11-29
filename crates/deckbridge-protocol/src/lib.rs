@@ -221,6 +221,7 @@ pub enum WidgetKind {
     ActionButton,
     ToggleButton,
     VolumeSlider,
+    BrightnessSlider,
     MediaController,
     CpuGauge,
     RamGauge,
@@ -230,6 +231,11 @@ pub enum WidgetKind {
     ProcessKiller,
     PomodoroTimer,
     ClockBadge,
+    AnalogClock,
+    StopwatchTimer,
+    CompanionBot,
+    SystemOverview,
+    BatteryHealth,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

@@ -1,0 +1,10 @@
+# Bug Fix Log (`docs/bugs/`)
+
+This folder documents significant bugs and platform issues discovered during **DeckBridge v2.0** development, detailing **symptoms**, **root causes**, **implemented fixes**, **architectural rationale**, and **verification steps**.
+
+| Document | Area | Root Summary |
+| --- | --- | --- |
+| [windows-mic-mute-element-not-found.md](./windows-mic-mute-element-not-found.md) | Windows Audio / Rust Core | Capture endpoint missing under `eConsole` (`0x80070490`), `DEVICE_STATE` missing `BitOr`, and missing `TileStateUpdated` toggle sync |
+| [desktop-react-whitescreen-and-updater-panic.md](./desktop-react-whitescreen-and-updater-panic.md) | Tauri Desktop / Vite React | Missing updater config plugin panic at startup (`lib.rs`) and blank white WebView from React dependency resolution |
+| [android-windows-build-and-maxpath-errors.md](./android-windows-build-and-maxpath-errors.md) | Android / Gradle / CMake | Windows 260-char `MAX_PATH` failures in Nitro/Reanimated C++, package rename to `com.deckbridge.app`, and Wireless ADB conflicts |
+| [ci-clippy-fmt-and-rn088-typecheck.md](./ci-clippy-fmt-and-rn088-typecheck.md) | GitHub CI / Clippy / RN 0.88 | Linux Clippy `collapsible-if`, `rustfmt` closure formatting, and React Native `0.88.1` TypeScript ref & `StyleSheet` changes |

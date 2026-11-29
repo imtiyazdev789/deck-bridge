@@ -365,7 +365,7 @@ export type WebhookConfigView = {
 	running: boolean,
 };
 
-export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "media_controller" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge";
+export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

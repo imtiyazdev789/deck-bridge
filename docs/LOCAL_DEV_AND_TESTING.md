@@ -360,18 +360,47 @@ pnpm --filter desktop build
 
 ## 6. Building Desktop Bundles & Android APKs (Local & Expo EAS)
 
+### Exact Built Output Locations
+
+Once built locally, installable binaries and APKs live at these paths (relative to repo root):
+
+| App & Artifact Type | Relative Path from Repo Root | Absolute Windows Workspace Path |
+| --- | --- | --- |
+| **Desktop Standalone Binary (Windows)** | `target/release/deckbridge-desktop.exe` | `e:\Imtiyaz\Client Projects\My Internal Projects\Deck Bridge\target\release\deckbridge-desktop.exe` |
+| **Desktop Installer (Windows MSI)** | `target/release/bundle/msi/DeckBridge_2.0.0_x64_en-US.msi` | `e:\Imtiyaz\Client Projects\My Internal Projects\Deck Bridge\target\release\bundle\msi\DeckBridge_2.0.0_x64_en-US.msi` |
+| **Desktop Installer (Windows NSIS)** | `target/release/bundle/nsis/DeckBridge_2.0.0_x64-setup.exe` | `e:\Imtiyaz\Client Projects\My Internal Projects\Deck Bridge\target\release\bundle\nsis\DeckBridge_2.0.0_x64-setup.exe` |
+| **Desktop Bundles (Linux / macOS)** | `target/release/bundle/` (`.deb`, `.AppImage`, `.dmg`, `.app`) | — |
+| **Android Release APK (Standalone)** | `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` | `e:\Imtiyaz\Client Projects\My Internal Projects\Deck Bridge\apps\mobile\android\app\build\outputs\apk\release\app-release.apk` |
+| **Android Debug APK (Dev Client)** | `apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` | `e:\Imtiyaz\Client Projects\My Internal Projects\Deck Bridge\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk` |
+
+---
+
 ### 6.1 Desktop Installer Bundle (`.msi`/`.exe`, `.deb`/`.AppImage`, `.dmg`)
+
+Builds both the frontend (`vite build`), the release binary (`target/release/deckbridge-desktop.exe`), and the OS installer bundles (`target/release/bundle/`):
 
 ```bash
 # 📁 Repo root
 pnpm build:desktop
 ```
 
-Outputs are placed under `target/release/bundle/`.
+To compile only the standalone desktop binary without packaging installers (`target/release/deckbridge-desktop.exe`):
+
+```bash
+# 📁 apps/desktop/src-tauri
+cargo build --release
+```
+
+Outputs are placed at:
+* **Windows standalone binary:** `target/release/deckbridge-desktop.exe`
+* **Windows MSI installer:** `target/release/bundle/msi/DeckBridge_2.0.0_x64_en-US.msi`
+* **Windows NSIS installer:** `target/release/bundle/nsis/DeckBridge_2.0.0_x64-setup.exe`
+* **Linux:** `target/release/bundle/deb/*.deb` and `target/release/bundle/appimage/*.AppImage`
+* **macOS:** `target/release/bundle/dmg/*.dmg` and `target/release/bundle/macos/DeckBridge.app`
 
 ---
 
-### 6.2 Android Debug APK (Fast Local Test on Phone)
+### 6.2 Android Debug APK (Fast Local Test with Metro)
 
 Use this to build a debug APK for a connected `arm64-v8a` Android phone (such as OnePlus / modern phones) without waiting for 4-ABI compilation:
 
@@ -398,9 +427,9 @@ adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 ---
 
-### 6.3 Android Standalone Release APK (No Metro Required)
+### 6.3 Android Standalone Release APK (No Metro Required — Ready to Install & Test)
 
-Builds a self-contained APK with the JS bundle embedded inside the app (signed with the debug/release keystore):
+Builds a self-contained APK with the JS/TS bundle & Hermes bytecode embedded inside the app (uses the repo debug signing keystore for direct sideloading/testing on your phone):
 
 ```bash
 # 📁 apps/mobile
@@ -412,7 +441,7 @@ cd android
 # All ABIs (universal APK):
 ./gradlew assembleRelease
 
-# Or single arm64-v8a ABI (much faster & smaller):
+# Or single arm64-v8a ABI (much faster & smaller for modern phones):
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 

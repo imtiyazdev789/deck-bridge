@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -18,7 +19,6 @@ import {
   Battery,
   BatteryCharging,
   Cable,
-  Layers,
   Moon,
   RefreshCw,
   Settings,
@@ -33,10 +33,13 @@ import {
   useConnectionStore,
   useDeckStore,
   useHealthStore,
+  useTelemetryStore,
 } from "../store/useDeckStore";
 import { deckClient } from "../services/deckClient";
 import { TileRenderer } from "../components/widgets/TileRenderer";
 import { ProcessKillerModal } from "../components/modals/ProcessKillerModal";
+import { BridgeMascot, type MascotMood } from "../components/BridgeMascot";
+import { DeskClockModal, MainClockPill } from "../components/ClockWidget";
 import { useAppTheme } from "../hooks/useAppTheme";
 
 const GRID_GAP = 10;
@@ -45,9 +48,11 @@ const KEEP_AWAKE_TAG = "deck-screen";
 export default function DeckScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const theme = useAppTheme();
 
   const layout = useDeckStore((s) => s.layout);
+  const tileStates = useDeckStore((s) => s.tileStates);
   const activePage = useDeckStore((s) => s.activePage);
   const setActivePage = useDeckStore((s) => s.setActivePage);
   const stepPage = useDeckStore((s) => s.stepPage);
@@ -60,10 +65,13 @@ export default function DeckScreen() {
   const creds = useConnectionStore((s) => s.credentials);
   const batteryPct = useHealthStore((s) => s.batteryPct);
   const isCharging = useHealthStore((s) => s.isCharging);
+  const cpuLoad = useTelemetryStore((s) => s.cpuLoadPct);
+  const gpuLoad = useTelemetryStore((s) => s.gpuLoadPct);
 
   const [procModalOpen, setProcModalOpen] = useState(false);
+  const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
-  const pagerRef = useRef<ScrollView | null>(null);
+  const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   useEffect(() => {
     if (prefs.keepAwake) {
@@ -137,11 +145,11 @@ export default function DeckScreen() {
   }, [activePage, gridSize.width]);
 
   const handleGridLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
+    const { width: w, height: h } = e.nativeEvent.layout;
     setGridSize((prev) =>
-      Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+      Math.abs(prev.width - w) < 1 && Math.abs(prev.height - h) < 1
         ? prev
-        : { width, height },
+        : { width: w, height: h },
     );
   }, []);
 
@@ -180,6 +188,23 @@ export default function DeckScreen() {
       ? "SYNC"
       : "CACHED";
 
+  const isMicMuted = pages.some((p) =>
+    p.tiles.some((t) => t.action_id === "system.mic_mute" && tileStates[t.id]?.active === true),
+  );
+
+  const mascotMood: MascotMood =
+    !isLive
+      ? "sleeping"
+      : isMicMuted
+        ? "muted"
+        : cpuLoad >= 80 || (gpuLoad ?? 0) >= 85
+          ? "hot"
+          : toast?.level === "success"
+            ? "happy"
+            : "live";
+
+  const isWide = width >= 660;
+
   const toastBorderColor =
     toast?.level === "error"
       ? theme.danger
@@ -205,18 +230,27 @@ export default function DeckScreen() {
       <View
         style={[
           styles.hudBar,
+          !isWide && styles.hudBarCompact,
           { backgroundColor: theme.surface, borderColor: theme.border },
         ]}
       >
         <View style={styles.statusCluster}>
+          <BridgeMascot
+            mood={mascotMood}
+            size={30}
+            onPress={() => setClockModalOpen(true)}
+          />
+
           <View style={[styles.liveBadge, { backgroundColor: `${statusColor}1F` }]}>
             <View style={[styles.dot, { backgroundColor: statusColor }]} />
             <Text style={[styles.liveBadgeText, { color: statusColor }]}>{statusLabel}</Text>
           </View>
 
-          <Text style={[styles.hostLabel, { color: theme.text }]} numberOfLines={1}>
-            {creds?.hostName ?? "DeckBridge"}
-          </Text>
+          {isWide && (
+            <Text style={[styles.hostLabel, { color: theme.text }]} numberOfLines={1}>
+              {creds?.hostName ?? "DeckBridge"}
+            </Text>
+          )}
 
           <View style={[styles.metaChip, { backgroundColor: theme.pillBg }]}>
             {creds?.useUsbAdb ? (
@@ -240,7 +274,12 @@ export default function DeckScreen() {
           </View>
         </View>
 
-        <View style={[styles.pagesCluster, { backgroundColor: theme.card, borderColor: theme.subtleBorder }]}>
+        <View
+          style={[
+            styles.pagesCluster,
+            { backgroundColor: theme.card, borderColor: theme.subtleBorder },
+          ]}
+        >
           {pages.map((p, idx) => {
             const active = idx === activePage;
             return (
@@ -268,23 +307,37 @@ export default function DeckScreen() {
         </View>
 
         <View style={styles.actionsCluster}>
+          <MainClockPill
+            showDate={isWide}
+            onPress={() => setClockModalOpen(true)}
+          />
+
           {!isLive && creds && (
             <Pressable
               onPress={() => deckClient.connectWithCredentials(creds)}
-              style={[styles.iconBtn, { backgroundColor: theme.warningBg, borderColor: theme.warningBorder }]}
+              style={[
+                styles.iconBtn,
+                { backgroundColor: theme.warningBg, borderColor: theme.warningBorder },
+              ]}
             >
               <RefreshCw size={15} color={theme.warning} />
             </Pressable>
           )}
           <Pressable
             onPress={() => router.push("/night-clock")}
-            style={[styles.iconBtn, { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder }]}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder },
+            ]}
           >
             <Moon size={15} color={theme.textSecondary} />
           </Pressable>
           <Pressable
             onPress={() => router.push("/settings")}
-            style={[styles.iconBtn, { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder }]}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.pillBg, borderColor: theme.subtleBorder },
+            ]}
           >
             <Settings size={15} color={theme.textSecondary} />
           </Pressable>
@@ -313,8 +366,13 @@ export default function DeckScreen() {
 
       <View style={styles.pagerFrame} onLayout={handleGridLayout}>
         {pages.length === 0 ? (
-          <View style={[styles.emptyState, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Layers size={28} color={theme.accent} />
+          <View
+            style={[
+              styles.emptyState,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <BridgeMascot mood="scanning" size={76} showBubble />
             <Text style={[styles.emptyTitle, { color: theme.text }]}>
               Waiting for Desktop Deck Layout
             </Text>
@@ -389,6 +447,7 @@ export default function DeckScreen() {
                         <TileRenderer
                           tile={tile}
                           onOpenProcessKiller={() => setProcModalOpen(true)}
+                          onOpenNightClock={() => router.push("/night-clock")}
                         />
                       </View>
                     );
@@ -403,6 +462,13 @@ export default function DeckScreen() {
       <ProcessKillerModal
         visible={procModalOpen}
         onClose={() => setProcModalOpen(false)}
+      />
+
+      <DeskClockModal
+        visible={clockModalOpen}
+        onClose={() => setClockModalOpen(false)}
+        onOpenNightClock={() => router.push("/night-clock")}
+        mascotMood={mascotMood}
       />
     </View>
   );
@@ -420,13 +486,16 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 5,
     gap: 8,
+  },
+  hudBarCompact: {
+    flexWrap: "wrap",
   },
   statusCluster: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: 6,
     flexShrink: 1,
   },
   liveBadge: {
@@ -450,7 +519,7 @@ const styles = StyleSheet.create({
   hostLabel: {
     fontSize: 12,
     fontWeight: "700",
-    maxWidth: 130,
+    maxWidth: 105,
   },
   metaChip: {
     flexDirection: "row",
@@ -474,7 +543,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   pagePill: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 7,
   },
@@ -488,8 +557,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   iconBtn: {
-    width: 32,
-    height: 30,
+    width: 31,
+    height: 29,
     borderRadius: 9,
     borderWidth: 1,
     justifyContent: "center",
@@ -542,7 +611,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    gap: 8,
+    gap: 10,
   },
   emptyTitle: {
     fontSize: 16,
