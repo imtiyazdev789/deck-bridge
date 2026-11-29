@@ -8,7 +8,7 @@ use tokio::sync::RwLock;
 use url::Url;
 
 use crate::{
-    adapters::PlatformAdapter,
+    adapters::{PlatformAdapter, copy_to_system_clipboard},
     error::{CoreError, CoreResult},
 };
 
@@ -214,6 +214,49 @@ fn execute_sync(
                 toggle_state: None,
             })
         }
+        ActionKind::AudioOutputSet => {
+            let device_id = match params {
+                Some(ActionParams::AudioOutputSet { device_id }) => device_id,
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "AudioOutputSet requires AudioOutputSet { device_id }".to_string(),
+                    ));
+                }
+            };
+            adapter.set_audio_output(&device_id)?;
+            Ok(ActionExecutionOutcome {
+                message: "Switched audio output".to_string(),
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::ClipboardCopy { text } => {
+            let payload = match params {
+                Some(ActionParams::ClipboardCopy { text: override_txt })
+                    if !override_txt.is_empty() =>
+                {
+                    override_txt
+                }
+                _ => text.clone(),
+            };
+            copy_to_system_clipboard(&payload)?;
+            Ok(ActionExecutionOutcome {
+                message: "Copied to PC clipboard".to_string(),
+                haptic: HapticKind::Success,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
+        ActionKind::SystemLock => {
+            adapter.lock_workstation()?;
+            Ok(ActionExecutionOutcome {
+                message: "Locked PC".to_string(),
+                haptic: HapticKind::Medium,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
         ActionKind::ProcessKillCapability => {
             let pid = match params {
                 Some(ActionParams::ProcessKill { pid }) => pid,
@@ -368,6 +411,15 @@ mod tests {
             None
         }
         fn seek_media(&self, _: u64) -> CoreResult<()> {
+            Ok(())
+        }
+        fn list_audio_outputs(&self) -> Vec<deckbridge_protocol::AudioOutputDevice> {
+            vec![]
+        }
+        fn set_audio_output(&self, _: &str) -> CoreResult<()> {
+            Ok(())
+        }
+        fn lock_workstation(&self) -> CoreResult<()> {
             Ok(())
         }
         fn launch_app(&self, _: &Path, _: &[String], _: Option<&Path>) -> CoreResult<()> {

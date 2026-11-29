@@ -30,7 +30,9 @@ export function ActionsView({
   onRegenerateWebhookSecret,
 }: ActionsViewProps) {
   const [label, setLabel] = useState("");
-  const [kindType, setKindType] = useState<"launch_app" | "launch_url" | "run_script">("launch_app");
+  const [kindType, setKindType] = useState<
+    "launch_app" | "launch_url" | "run_script" | "clipboard_copy"
+  >("launch_app");
   const [target, setTarget] = useState("");
   const [argsText, setArgsText] = useState("");
   const [testBanner, setTestBanner] = useState<string | null>(null);
@@ -47,28 +49,30 @@ export function ActionsView({
     const def: ActionDefinition =
       kindType === "launch_url"
         ? { id, label: label.trim(), kind: { type: "launch_url", url: target.trim() } }
-        : kindType === "run_script"
-          ? {
-              id,
-              label: label.trim(),
-              kind: {
-                type: "run_script",
-                executable: target.trim(),
-                args,
-                working_dir: null,
-                report_exit_code: true,
-              },
-            }
-          : {
-              id,
-              label: label.trim(),
-              kind: {
-                type: "launch_app",
-                executable: target.trim(),
-                args,
-                working_dir: null,
-              },
-            };
+        : kindType === "clipboard_copy"
+          ? { id, label: label.trim(), kind: { type: "clipboard_copy", text: target } }
+          : kindType === "run_script"
+            ? {
+                id,
+                label: label.trim(),
+                kind: {
+                  type: "run_script",
+                  executable: target.trim(),
+                  args,
+                  working_dir: null,
+                  report_exit_code: true,
+                },
+              }
+            : {
+                id,
+                label: label.trim(),
+                kind: {
+                  type: "launch_app",
+                  executable: target.trim(),
+                  args,
+                  working_dir: null,
+                },
+              };
 
     await onUpsertAction(def);
     setLabel("");
@@ -111,16 +115,25 @@ export function ActionsView({
           <select
             value={kindType}
             onChange={(e) =>
-              setKindType(e.target.value as "launch_app" | "launch_url" | "run_script")
+              setKindType(
+                e.target.value as "launch_app" | "launch_url" | "run_script" | "clipboard_copy",
+              )
             }
             className="rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
           >
             <option value="launch_app">Desktop Application</option>
             <option value="launch_url">HTTPS URL</option>
             <option value="run_script">Local Script (Direct Spawn)</option>
+            <option value="clipboard_copy">Clipboard Snippet</option>
           </select>
           <input
-            placeholder={kindType === "launch_url" ? "https://localhost:3000" : "Executable path"}
+            placeholder={
+              kindType === "launch_url"
+                ? "https://localhost:3000"
+                : kindType === "clipboard_copy"
+                  ? "Text or command to copy to PC"
+                  : "Executable path"
+            }
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             className="rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
@@ -130,7 +143,7 @@ export function ActionsView({
               placeholder="Fixed args (optional)"
               value={argsText}
               onChange={(e) => setArgsText(e.target.value)}
-              disabled={kindType === "launch_url"}
+              disabled={kindType === "launch_url" || kindType === "clipboard_copy"}
               className="flex-1 rounded-xl border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 px-3 py-2 text-xs text-slate-900 dark:text-white disabled:opacity-40"
             />
             <button

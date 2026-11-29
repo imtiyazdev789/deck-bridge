@@ -982,6 +982,7 @@ dependencies = [
 name = "deckbridge-core"
 version = "2.0.0"
 dependencies = [
+ "arboard",
  "axum",
  "base64 0.22.1",
  "deckbridge-protocol",

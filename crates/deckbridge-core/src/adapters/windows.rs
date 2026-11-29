@@ -3,7 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 use windows::{
     Media::Control::{
@@ -11,19 +11,25 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     },
     Win32::{
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
         Media::Audio::{
             DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
             EDataFlow, ERole, Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator,
             MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
         },
-        System::Com::{
-            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+        System::{
+            Com::{
+                CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+                CoUninitialize, STGM_READ, StructuredStorage::PropVariantToBSTR,
+            },
+            Shutdown::LockWorkStation,
         },
         UI::Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
             VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
         },
     },
+    core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Interface, PCWSTR},
 };
 
 use super::{
@@ -351,6 +357,84 @@ impl PlatformAdapter for WindowsAdapter {
         Ok(())
     }
 
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice> {
+        let Ok(_com) = ComScope::enter() else {
+            return vec![];
+        };
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            (unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) })
+        else {
+            return vec![];
+        };
+
+        let default_id = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
+            .ok()
+            .and_then(|dev| read_device_id(&dev));
+
+        let Ok(collection) =
+            (unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) })
+        else {
+            return vec![];
+        };
+        let Ok(count) = (unsafe { collection.GetCount() }) else {
+            return vec![];
+        };
+
+        let mut devices = Vec::with_capacity(count as usize);
+        for idx in 0..count {
+            let Ok(device) = (unsafe { collection.Item(idx) }) else {
+                continue;
+            };
+            let Some(id) = read_device_id(&device) else {
+                continue;
+            };
+            let name = read_device_friendly_name(&device).unwrap_or_else(|| "Speaker".to_string());
+            let is_default = default_id.as_deref() == Some(id.as_str());
+            devices.push(AudioOutputDevice {
+                id,
+                name,
+                is_default,
+            });
+        }
+        devices
+    }
+
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()> {
+        if device_id.trim().is_empty() {
+            return Err(CoreError::ActionValidation(
+                "Audio output device_id cannot be empty".to_string(),
+            ));
+        }
+        let _com = ComScope::enter()?;
+        let policy: PolicyConfig = unsafe {
+            CoCreateInstance(&CPOLICY_CONFIG_CLSID, None, CLSCTX_ALL)
+        }
+        .map_err(|e| CoreError::Adapter(format!("Audio policy service unavailable: {e}")))?;
+
+        let wide_id = HSTRING::from(device_id);
+        let roles: [ERole; 3] = [eConsole, eMultimedia, eCommunications];
+        for role in roles {
+            let hr = unsafe {
+                (Interface::vtable(&policy).set_default_endpoint)(
+                    Interface::as_raw(&policy),
+                    PCWSTR(wide_id.as_ptr()),
+                    role,
+                )
+            };
+            if hr.is_err() {
+                return Err(CoreError::Adapter(format!(
+                    "Failed to switch default audio device: {hr:?}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn lock_workstation(&self) -> CoreResult<()> {
+        unsafe { LockWorkStation() }
+            .map_err(|e| CoreError::Adapter(format!("LockWorkStation failed: {e}")))
+    }
+
     fn launch_app(&self, exe: &Path, args: &[String], cwd: Option<&Path>) -> CoreResult<()> {
         spawn_detached_direct(exe, args, cwd)
     }
@@ -367,5 +451,49 @@ impl PlatformAdapter for WindowsAdapter {
         cwd: Option<&Path>,
     ) -> CoreResult<ScriptRunResult> {
         run_direct_script(exe, args, cwd)
+    }
+}
+
+const CPOLICY_CONFIG_CLSID: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+#[repr(transparent)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PolicyConfig(IUnknown);
+
+#[repr(C)]
+struct PolicyConfigVtbl {
+    base__: IUnknown_Vtbl,
+    _reserved: [*const core::ffi::c_void; 10],
+    set_default_endpoint:
+        unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, ERole) -> HRESULT,
+    _set_endpoint_visibility: *const core::ffi::c_void,
+}
+
+unsafe impl Interface for PolicyConfig {
+    type Vtable = PolicyConfigVtbl;
+    const IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+}
+
+impl windows::core::RuntimeType for PolicyConfig {
+    const SIGNATURE: windows::core::imp::ConstBuffer =
+        windows::core::imp::ConstBuffer::from_slice(b"interface(IPolicyConfig)");
+}
+
+fn read_device_id(device: &IMMDevice) -> Option<String> {
+    let pwstr = unsafe { device.GetId() }.ok()?;
+    let id = unsafe { pwstr.to_string() }.ok();
+    unsafe { CoTaskMemFree(Some(pwstr.0.cast())) };
+    id
+}
+
+fn read_device_friendly_name(device: &IMMDevice) -> Option<String> {
+    let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
+    let prop = unsafe { store.GetValue(&PKEY_Device_FriendlyName) }.ok()?;
+    let bstr = unsafe { PropVariantToBSTR(&prop) }.ok()?;
+    let text = bstr.to_string();
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
     }
 }

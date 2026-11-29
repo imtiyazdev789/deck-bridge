@@ -13,3 +13,4 @@ Each document in this folder explains a core **DeckBridge v2.0** feature: **why*
 | [localhost-developer-webhook-and-approvals.md](./localhost-developer-webhook-and-approvals.md) | Developer Webhook & Tray Architecture | Axum `127.0.0.1:8766`, Tokio `oneshot`, Tauri Tray-first `--minimized`, `tauri-plugin-notification` |
 | [media-now-playing-and-seeking.md](./media-now-playing-and-seeking.md) | Live "Now Playing" & Scrub Seeking | WinRT `Windows::Media::Control`, Linux `playerctl`, macOS `osascript`, `TouchSlider` |
 | [ai-coding-session-widgets.md](./ai-coding-session-widgets.md) | Claude Code & Codex Session Widgets | Incremental local log scanner, `serde_json`, `TelemetrySlowTick`, Studio **AI & Coding** presets |
+| [dev-power-pack-and-audio-switcher.md](./dev-power-pack-and-audio-switcher.md) | Audio Switcher, Dev Ports, Clipboard & GPU | Core Audio `IPolicyConfig`/`pactl`, `arboard`, loopback TCP port probe, `nvml-wrapper` Watts/Fan |

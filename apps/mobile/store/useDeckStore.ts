@@ -2,10 +2,12 @@ import { create } from "zustand";
 import type {
   AiUsageSummary,
   AndroidThermalStatus,
+  AudioOutputDevice,
   ConnectionStatus,
   DeckLayout,
   DiskUsage,
   NowPlayingState,
+  PortStatus,
   ProcessSummary,
   TileState,
   ToastLevel,
@@ -101,6 +103,9 @@ interface TelemetryState {
   ramTotalMb: number;
   gpuLoadPct: number | null;
   gpuVramUsedMb: number | null;
+  gpuVramTotalMb: number | null;
+  gpuPowerWatts: number | null;
+  gpuFanPct: number | null;
   gpuTempC: number | null;
   netRxKbps: number;
   netTxKbps: number;
@@ -108,6 +113,8 @@ interface TelemetryState {
   disks: DiskUsage[];
   topProcesses: ProcessSummary[];
   aiUsage: AiUsageSummary[];
+  audioOutputs: AudioOutputDevice[];
+  devPorts: PortStatus[];
   applyFast: (payload: {
     cpu_load_pct: number;
     cpu_temp_c: number | null;
@@ -115,6 +122,9 @@ interface TelemetryState {
     ram_total_mb: number;
     gpu_load_pct: number | null;
     gpu_vram_used_mb: number | null;
+    gpu_vram_total_mb: number | null;
+    gpu_power_watts: number | null;
+    gpu_fan_pct: number | null;
     net_rx_kbps: number;
     net_tx_kbps: number;
     media: NowPlayingState | null;
@@ -124,6 +134,8 @@ interface TelemetryState {
     disks: DiskUsage[];
     top_processes: ProcessSummary[];
     ai_usage: AiUsageSummary[];
+    audio_outputs: AudioOutputDevice[];
+    dev_ports: PortStatus[];
   }) => void;
 }
 
@@ -134,6 +146,9 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   ramTotalMb: 0,
   gpuLoadPct: null,
   gpuVramUsedMb: null,
+  gpuVramTotalMb: null,
+  gpuPowerWatts: null,
+  gpuFanPct: null,
   gpuTempC: null,
   netRxKbps: 0,
   netTxKbps: 0,
@@ -141,6 +156,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   disks: [],
   topProcesses: [],
   aiUsage: [],
+  audioOutputs: [],
+  devPorts: [],
   applyFast: (p) =>
     set({
       cpuLoadPct: p.cpu_load_pct,
@@ -149,6 +166,9 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       ramTotalMb: p.ram_total_mb,
       gpuLoadPct: p.gpu_load_pct,
       gpuVramUsedMb: p.gpu_vram_used_mb,
+      gpuVramTotalMb: p.gpu_vram_total_mb,
+      gpuPowerWatts: p.gpu_power_watts,
+      gpuFanPct: p.gpu_fan_pct,
       netRxKbps: p.net_rx_kbps,
       netTxKbps: p.net_tx_kbps,
       media: p.media,
@@ -159,6 +179,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       disks: p.disks,
       topProcesses: p.top_processes,
       aiUsage: p.ai_usage,
+      audioOutputs: p.audio_outputs,
+      devPorts: p.dev_ports,
     }),
 }));
 

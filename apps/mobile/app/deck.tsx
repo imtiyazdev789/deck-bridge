@@ -39,6 +39,7 @@ import { deckClient } from "../services/deckClient";
 import { TileRenderer } from "../components/widgets/TileRenderer";
 import { ProcessKillerModal } from "../components/modals/ProcessKillerModal";
 import { MediaControlModal } from "../components/modals/MediaControlModal";
+import { QuickClipboardModal } from "../components/modals/QuickClipboardModal";
 import { BridgeMascot, type MascotMood } from "../components/BridgeMascot";
 import { DeskClockModal, MainClockPill } from "../components/ClockWidget";
 import { useAppTheme } from "../hooks/useAppTheme";
@@ -74,6 +75,7 @@ export default function DeckScreen() {
 
   const [procModalOpen, setProcModalOpen] = useState(false);
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
+  const [clipboardModalOpen, setClipboardModalOpen] = useState(false);
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
@@ -460,6 +462,7 @@ export default function DeckScreen() {
                           onOpenProcessKiller={() => setProcModalOpen(true)}
                           onOpenNightClock={() => router.push("/night-clock")}
                           onOpenMediaControls={() => setMediaModalOpen(true)}
+                          onOpenClipboardModal={() => setClipboardModalOpen(true)}
                         />
                       </View>
                     );
@@ -479,6 +482,11 @@ export default function DeckScreen() {
       <MediaControlModal
         visible={mediaModalOpen}
         onClose={() => setMediaModalOpen(false)}
+      />
+
+      <QuickClipboardModal
+        visible={clipboardModalOpen}
+        onClose={() => setClipboardModalOpen(false)}
       />
 
       <DeskClockModal

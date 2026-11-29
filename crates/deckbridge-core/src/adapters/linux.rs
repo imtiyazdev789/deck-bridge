@@ -1,6 +1,6 @@
 use std::{path::Path, process::Command};
 
-use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 
 use super::{
@@ -150,6 +150,49 @@ impl PlatformAdapter for LinuxAdapter {
     fn seek_media(&self, position_ms: u64) -> CoreResult<()> {
         let secs = format!("{:.3}", position_ms as f64 / 1000.0);
         run_cmd("playerctl", &["position", &secs])?;
+        Ok(())
+    }
+
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice> {
+        let default_sink = run_cmd("pactl", &["get-default-sink"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let Ok(out) = run_cmd("pactl", &["list", "short", "sinks"]) else {
+            return vec![];
+        };
+        out.lines()
+            .filter_map(|line| {
+                let mut cols = line.split_whitespace();
+                let _idx = cols.next()?;
+                let id = cols.next()?.trim();
+                if id.is_empty() {
+                    return None;
+                }
+                let friendly = id
+                    .strip_prefix("alsa_output.")
+                    .unwrap_or(id)
+                    .replace(['.', '_'], " ");
+                Some(AudioOutputDevice {
+                    id: id.to_string(),
+                    name: friendly,
+                    is_default: id == default_sink,
+                })
+            })
+            .collect()
+    }
+
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()> {
+        if device_id.trim().is_empty() {
+            return Err(CoreError::ActionValidation(
+                "Audio output device_id cannot be empty".to_string(),
+            ));
+        }
+        run_cmd("pactl", &["set-default-sink", device_id])?;
+        Ok(())
+    }
+
+    fn lock_workstation(&self) -> CoreResult<()> {
+        run_cmd("loginctl", &["lock-session"])?;
         Ok(())
     }
 

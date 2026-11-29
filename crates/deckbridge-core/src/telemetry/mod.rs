@@ -1,15 +1,18 @@
 use std::{
+    net::{SocketAddr, TcpStream},
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use deckbridge_protocol::{DiskUsage, ProcessSummary, ServerMessage};
+use deckbridge_protocol::{
+    AppSettings, DiskUsage, PortStatus, ProcessSummary, ServerMessage, default_watched_ports,
+};
 use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
 use sysinfo::{
     Components, CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind,
     ProcessesToUpdate, RefreshKind, System,
 };
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, RwLock, broadcast};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
 
@@ -24,19 +27,31 @@ pub struct TelemetryHub {
     tx: broadcast::Sender<ServerMessage>,
     wake: Arc<Notify>,
     adapter: Arc<dyn PlatformAdapter>,
+    settings: Arc<RwLock<AppSettings>>,
 }
 
 impl TelemetryHub {
     pub fn new() -> Self {
-        Self::with_adapter(Arc::from(create_platform_adapter()))
+        Self::with_deps(
+            Arc::from(create_platform_adapter()),
+            Arc::new(RwLock::new(AppSettings::default())),
+        )
     }
 
     pub fn with_adapter(adapter: Arc<dyn PlatformAdapter>) -> Self {
+        Self::with_deps(adapter, Arc::new(RwLock::new(AppSettings::default())))
+    }
+
+    pub fn with_deps(
+        adapter: Arc<dyn PlatformAdapter>,
+        settings: Arc<RwLock<AppSettings>>,
+    ) -> Self {
         let (tx, _) = broadcast::channel(64);
         Self {
             tx,
             wake: Arc::new(Notify::new()),
             adapter,
+            settings,
         }
     }
 
@@ -54,9 +69,10 @@ impl TelemetryHub {
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
         let adapter = Arc::clone(&self.adapter);
+        let settings = Arc::clone(&self.settings);
 
         tokio::spawn(async move {
-            let mut collector = TelemetryCollector::with_adapter(adapter);
+            let mut collector = TelemetryCollector::with_deps(adapter, settings);
             let mut fast_tick_count: u64 = 0;
 
             loop {
@@ -110,15 +126,36 @@ pub struct TelemetryCollector {
     nvml: Option<Nvml>,
     last_net_sample: Instant,
     adapter: Arc<dyn PlatformAdapter>,
+    settings: Arc<RwLock<AppSettings>>,
     ai_monitor: AiUsageMonitor,
+}
+
+#[derive(Default)]
+struct GpuSample {
+    load_pct: Option<f32>,
+    vram_used_mb: Option<u32>,
+    vram_total_mb: Option<u32>,
+    temp_c: Option<f32>,
+    power_watts: Option<f32>,
+    fan_pct: Option<u32>,
 }
 
 impl TelemetryCollector {
     pub fn new() -> Self {
-        Self::with_adapter(Arc::from(create_platform_adapter()))
+        Self::with_deps(
+            Arc::from(create_platform_adapter()),
+            Arc::new(RwLock::new(AppSettings::default())),
+        )
     }
 
     pub fn with_adapter(adapter: Arc<dyn PlatformAdapter>) -> Self {
+        Self::with_deps(adapter, Arc::new(RwLock::new(AppSettings::default())))
+    }
+
+    pub fn with_deps(
+        adapter: Arc<dyn PlatformAdapter>,
+        settings: Arc<RwLock<AppSettings>>,
+    ) -> Self {
         let refresh = RefreshKind::nothing()
             .with_cpu(CpuRefreshKind::everything())
             .with_memory(MemoryRefreshKind::everything());
@@ -136,6 +173,7 @@ impl TelemetryCollector {
             nvml,
             last_net_sample: Instant::now(),
             adapter,
+            settings,
             ai_monitor: AiUsageMonitor::default(),
         }
     }
@@ -198,7 +236,7 @@ impl TelemetryCollector {
         };
 
         let cpu_temp_c = self.read_cpu_temp();
-        let (gpu_load_pct, gpu_vram_used_mb, _) = self.read_gpu_metrics();
+        let gpu = self.read_gpu_metrics();
         let media = self.adapter.read_now_playing();
 
         ServerMessage::TelemetryFastTick {
@@ -207,8 +245,11 @@ impl TelemetryCollector {
             cpu_temp_c,
             ram_used_mb,
             ram_total_mb,
-            gpu_load_pct,
-            gpu_vram_used_mb: gpu_vram_used_mb.map(|v| v.min(u32::MAX as u64) as u32),
+            gpu_load_pct: gpu.load_pct,
+            gpu_vram_used_mb: gpu.vram_used_mb,
+            gpu_vram_total_mb: gpu.vram_total_mb,
+            gpu_power_watts: gpu.power_watts,
+            gpu_fan_pct: gpu.fan_pct,
             net_rx_kbps,
             net_tx_kbps,
             media,
@@ -267,16 +308,42 @@ impl TelemetryCollector {
             vec![]
         };
 
-        let (_, _, gpu_temp_c) = self.read_gpu_metrics();
+        let gpu = self.read_gpu_metrics();
         let ai_usage = self.ai_monitor.sample();
+        let audio_outputs = self.adapter.list_audio_outputs();
+        let dev_ports = self.probe_dev_ports();
 
         ServerMessage::TelemetrySlowTick {
             timestamp_ms: unix_timestamp_ms(),
-            gpu_temp_c,
+            gpu_temp_c: gpu.temp_c,
             disks,
             top_processes,
             ai_usage,
+            audio_outputs,
+            dev_ports,
         }
+    }
+
+    fn probe_dev_ports(&self) -> Vec<PortStatus> {
+        let ports = self
+            .settings
+            .try_read()
+            .map(|s| s.watched_ports.clone())
+            .unwrap_or_else(|_| default_watched_ports());
+
+        ports
+            .into_iter()
+            .take(12)
+            .map(|port| {
+                let addr = SocketAddr::from(([127, 0, 0, 1], port));
+                let open = TcpStream::connect_timeout(&addr, Duration::from_millis(12)).is_ok();
+                PortStatus {
+                    port,
+                    label: friendly_port_label(port),
+                    open,
+                }
+            })
+            .collect()
     }
 
     fn read_cpu_temp(&self) -> Option<f32> {
@@ -299,20 +366,45 @@ impl TelemetryCollector {
         fallback
     }
 
-    fn read_gpu_metrics(&self) -> (Option<f32>, Option<u64>, Option<f32>) {
+    fn read_gpu_metrics(&self) -> GpuSample {
         let Some(nvml) = &self.nvml else {
-            return (None, None, None);
+            return GpuSample::default();
         };
         let Ok(device) = nvml.device_by_index(0) else {
-            return (None, None, None);
+            return GpuSample::default();
         };
-        let load = device.utilization_rates().ok().map(|u| u.gpu as f32);
-        let vram_mb = device.memory_info().ok().map(|m| m.used / (1024 * 1024));
-        let temp = device
-            .temperature(TemperatureSensor::Gpu)
-            .ok()
-            .map(|t| t as f32);
-        (load, vram_mb, temp)
+        let mem = device.memory_info().ok();
+        GpuSample {
+            load_pct: device.utilization_rates().ok().map(|u| u.gpu as f32),
+            vram_used_mb: mem
+                .as_ref()
+                .map(|m| (m.used / (1024 * 1024)).min(u32::MAX as u64) as u32),
+            vram_total_mb: mem
+                .as_ref()
+                .map(|m| (m.total / (1024 * 1024)).min(u32::MAX as u64) as u32),
+            temp_c: device
+                .temperature(TemperatureSensor::Gpu)
+                .ok()
+                .map(|t| t as f32),
+            power_watts: device.power_usage().ok().map(|mw| mw as f32 / 1000.0),
+            fan_pct: device.fan_speed(0).ok(),
+        }
+    }
+}
+
+fn friendly_port_label(port: u16) -> String {
+    match port {
+        3000 => "App :3000".to_string(),
+        4200 => "Web :4200".to_string(),
+        5173 => "Vite :5173".to_string(),
+        5432 => "Postgres".to_string(),
+        6379 => "Redis".to_string(),
+        8000 => "API :8000".to_string(),
+        8080 => "HTTP :8080".to_string(),
+        8765 => "DeckBridge".to_string(),
+        8766 => "Webhook".to_string(),
+        27017 => "MongoDB".to_string(),
+        _ => format!("Port {port}"),
     }
 }
 

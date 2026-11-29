@@ -9,11 +9,13 @@ import {
   BatteryCharging,
   Camera,
   Clock,
+  Copy,
   Cpu,
   Folder,
   Gauge,
   Globe,
   HardDrive,
+  Lock,
   Maximize2,
   MemoryStick,
   Mic,
@@ -53,6 +55,7 @@ interface TileRendererProps {
   onOpenProcessKiller: () => void;
   onOpenNightClock?: () => void;
   onOpenMediaControls?: () => void;
+  onOpenClipboardModal?: () => void;
 }
 
 function resolveTileIcon(
@@ -122,6 +125,10 @@ function resolveTileIcon(
       return <Folder size={size} color={color} />;
     case "rocket":
       return <Rocket size={size} color={color} />;
+    case "copy":
+      return <Copy size={size} color={color} />;
+    case "lock":
+      return <Lock size={size} color={color} />;
     case "zap":
       return <Zap size={size} color={color} />;
   }
@@ -141,6 +148,7 @@ function resolveTileIcon(
     case "process_killer":
       return <Skull size={size} color={color} />;
     case "volume_slider":
+    case "audio_output_switcher":
       return <Volume2 size={size} color={color} />;
     case "brightness_slider":
       return <Sun size={size} color={color} />;
@@ -159,6 +167,10 @@ function resolveTileIcon(
       return <Sparkles size={size} color={color} />;
     case "codex_usage":
       return <Terminal size={size} color={color} />;
+    case "port_monitor":
+      return <Globe size={size} color={color} />;
+    case "clipboard_snippet":
+      return <Copy size={size} color={color} />;
     case "battery_health":
       return <Battery size={size} color={color} />;
     default:
@@ -440,6 +452,22 @@ const GpuGaugeBody = React.memo(
     const gpuLoad = useTelemetryStore((s) => s.gpuLoadPct);
     const gpuTemp = useTelemetryStore((s) => s.gpuTempC);
     const vram = useTelemetryStore((s) => s.gpuVramUsedMb);
+    const vramTotal = useTelemetryStore((s) => s.gpuVramTotalMb);
+    const powerWatts = useTelemetryStore((s) => s.gpuPowerWatts);
+    const fanPct = useTelemetryStore((s) => s.gpuFanPct);
+
+    const vramStr =
+      vram !== null && vramTotal !== null && vramTotal > 0
+        ? `${(vram / 1024).toFixed(1)}/${(vramTotal / 1024).toFixed(0)}G`
+        : vram !== null
+          ? `${vram}MB`
+          : "No sensor";
+    const metaParts: string[] = [];
+    if (gpuTemp !== null) metaParts.push(`${gpuTemp.toFixed(0)}°C`);
+    if (powerWatts !== null) metaParts.push(`${powerWatts.toFixed(0)}W`);
+    else if (fanPct !== null) metaParts.push(`${fanPct}% fan`);
+    metaParts.push(vramStr);
+
     return (
       <View style={styles.gaugeRow}>
         <View style={styles.gaugeTextCol}>
@@ -447,8 +475,7 @@ const GpuGaugeBody = React.memo(
             {gpuLoad !== null ? `${gpuLoad.toFixed(0)}%` : "N/A"}
           </Text>
           <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
-            {gpuTemp !== null ? `${gpuTemp.toFixed(0)}°C · ` : ""}
-            {vram !== null ? `${vram} MB` : "No NVML"}
+            {metaParts.join(" · ")}
           </Text>
         </View>
         <RadialGauge pct={gpuLoad ?? 0} accent={accent} trackColor={theme.pillBg} />
@@ -1201,12 +1228,193 @@ const AiHeaderStatusPill = React.memo(
   },
 );
 
+const AudioOutputCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const outputs = useTelemetryStore((s) => s.audioOutputs);
+    const activeDev = outputs.find((o) => o.is_default) ?? outputs[0];
+
+    const cycleNext = () => {
+      if (outputs.length < 2) return;
+      const curIdx = outputs.findIndex((o) => o.is_default);
+      const next = outputs[(curIdx + 1) % outputs.length];
+      void deckClient.invokeAction("system.audio_output_set", {
+        kind: "audio_output_set",
+        device_id: next.id,
+      });
+    };
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          { backgroundColor: theme.tile, borderColor: theme.border },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          {outputs.length > 1 && (
+            <Pressable
+              onPress={cycleNext}
+              style={({ pressed }) => [
+                styles.statePill,
+                { backgroundColor: pressed ? `${accent}33` : `${accent}22` },
+              ]}
+            >
+              <Text style={[styles.statePillText, { color: accent }]}>CYCLE</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {outputs.length === 0 ? (
+          <View style={styles.metricBody}>
+            <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={1}>
+              No audio playback devices detected
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.audioChipsWrap}>
+            {outputs.slice(0, 3).map((dev) => {
+              const selected = dev.is_default || dev.id === activeDev?.id;
+              return (
+                <Pressable
+                  key={dev.id}
+                  onPress={() =>
+                    void deckClient.invokeAction("system.audio_output_set", {
+                      kind: "audio_output_set",
+                      device_id: dev.id,
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.audioChip,
+                    {
+                      backgroundColor: selected
+                        ? `${accent}26`
+                        : pressed
+                          ? theme.tilePressed
+                          : theme.pillBg,
+                      borderColor: selected ? accent : theme.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.portDot,
+                      { backgroundColor: selected ? accent : theme.muted },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.audioChipText,
+                      { color: selected ? theme.text : theme.textSecondary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {dev.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
+const PortMonitorBody = React.memo(
+  ({ theme }: { theme: AppThemeColors }) => {
+    const ports = useTelemetryStore((s) => s.devPorts);
+    if (ports.length === 0) {
+      return (
+        <View style={styles.metricBody}>
+          <Text style={[styles.metricSub, { color: theme.muted }]}>
+            Awaiting local port scan...
+          </Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.portsWrap}>
+        {ports.slice(0, 8).map((p) => (
+          <View
+            key={p.port}
+            style={[
+              styles.portChip,
+              {
+                backgroundColor: p.open ? theme.successBg : theme.pillBg,
+                borderColor: p.open ? `${theme.success}55` : theme.subtleBorder,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.portDot,
+                { backgroundColor: p.open ? theme.success : theme.muted },
+              ]}
+            />
+            <Text
+              style={[
+                styles.portChipText,
+                { color: p.open ? theme.text : theme.muted },
+              ]}
+              numberOfLines={1}
+            >
+              :{p.port}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  },
+);
+
+const PortHeaderPill = React.memo(({ theme }: { theme: AppThemeColors }) => {
+  const ports = useTelemetryStore((s) => s.devPorts);
+  const upCount = ports.filter((p) => p.open).length;
+  return (
+    <View
+      style={[
+        styles.statePill,
+        { backgroundColor: upCount > 0 ? theme.successBg : theme.pillBg },
+      ]}
+    >
+      <Text
+        style={[
+          styles.statePillText,
+          { color: upCount > 0 ? theme.success : theme.muted },
+        ]}
+      >
+        {upCount}/{ports.length} UP
+      </Text>
+    </View>
+  );
+});
+
 export const TileRenderer = React.memo(
   ({
     tile,
     onOpenProcessKiller,
     onOpenNightClock,
     onOpenMediaControls,
+    onOpenClipboardModal,
   }: TileRendererProps) => {
     const [volumePct, setVolumePct] = useState(50);
     const [brightnessPct, setBrightnessPct] = useState(65);
@@ -1300,6 +1508,10 @@ export const TileRenderer = React.memo(
           onOpenMediaControls={onOpenMediaControls}
         />
       );
+    }
+
+    if (tile.widget === "audio_output_switcher") {
+      return <AudioOutputCard tile={tile} tileIcon={tileIcon} accent={accent} theme={theme} />;
     }
 
     if (tile.widget === "volume_slider") {
@@ -1481,7 +1693,8 @@ export const TileRenderer = React.memo(
       tile.widget === "analog_clock" ||
       tile.widget === "companion_bot" ||
       tile.widget === "claude_usage" ||
-      tile.widget === "codex_usage";
+      tile.widget === "codex_usage" ||
+      tile.widget === "port_monitor";
 
     const handlePress = () => {
       if (tile.widget === "process_killer") {
@@ -1490,6 +1703,13 @@ export const TileRenderer = React.memo(
       }
       if (tile.widget === "battery_health") {
         onOpenNightClock?.();
+        return;
+      }
+      if (
+        tile.widget === "clipboard_snippet" &&
+        (!tile.action_id || tile.action_id === "system.clipboard_copy")
+      ) {
+        onOpenClipboardModal?.();
         return;
       }
       if (tile.widget === "pomodoro_timer") {
@@ -1511,6 +1731,8 @@ export const TileRenderer = React.memo(
       } else if (tile.widget === "stopwatch_timer") {
         setSwRunning(false);
         setSwElapsedMs(0);
+      } else if (tile.widget === "clipboard_snippet") {
+        onOpenClipboardModal?.();
       }
     };
 
@@ -1627,6 +1849,7 @@ export const TileRenderer = React.memo(
             {tile.widget === "codex_usage" && (
               <AiHeaderStatusPill tool="codex" theme={theme} />
             )}
+            {tile.widget === "port_monitor" && <PortHeaderPill theme={theme} />}
           </View>
 
           {tile.widget === "cpu_gauge" && <CpuGaugeBody accent={accent} theme={theme} />}
@@ -1650,6 +1873,7 @@ export const TileRenderer = React.memo(
           {tile.widget === "codex_usage" && (
             <AiUsageTileBody tool="codex" accent={accent} theme={theme} />
           )}
+          {tile.widget === "port_monitor" && <PortMonitorBody theme={theme} />}
           {tile.widget === "stopwatch_timer" && (
             <View style={styles.metricBody}>
               <Text style={[styles.clockVal, { color: swRunning ? accent : theme.text }]}>
@@ -1675,18 +1899,24 @@ export const TileRenderer = React.memo(
             />
           )}
 
-          {(tile.widget === "action_button" || tile.widget === "toggle_button") && (
+          {(tile.widget === "action_button" ||
+            tile.widget === "toggle_button" ||
+            tile.widget === "clipboard_snippet") && (
             <View style={styles.actionFooter}>
               <Text
                 style={[styles.actionHint, { color: isActive ? theme.dangerText : theme.muted }]}
                 numberOfLines={1}
               >
-                {tileState?.badge_text ??
-                  (tile.widget === "toggle_button"
-                    ? "Tap to toggle"
-                    : tile.action_id
-                      ? "Tap to run"
-                      : "Unassigned")}
+                {tile.widget === "clipboard_snippet"
+                  ? tile.action_id && tile.action_id !== "system.clipboard_copy"
+                    ? "Tap to copy · Hold edit"
+                    : "Tap to type & send"
+                  : tileState?.badge_text ??
+                    (tile.widget === "toggle_button"
+                      ? "Tap to toggle"
+                      : tile.action_id
+                        ? "Tap to run"
+                        : "Unassigned")}
               </Text>
               {tileState?.exit_code !== null && tileState?.exit_code !== undefined && (
                 <View style={[styles.codeBadge, { backgroundColor: theme.pillBg }]}>
@@ -2147,5 +2377,50 @@ const styles = StyleSheet.create({
   aiResetText: {
     fontSize: 10,
     fontWeight: "700",
+  },
+  audioChipsWrap: {
+    gap: 4,
+    justifyContent: "center",
+    flex: 1,
+  },
+  audioChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  audioChipText: {
+    fontSize: 11,
+    fontWeight: "700",
+    flex: 1,
+  },
+  portsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 5,
+    alignContent: "center",
+    flex: 1,
+  },
+  portChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderRadius: 7,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
+  },
+  portDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 99,
+  },
+  portChipText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
 });

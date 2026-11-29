@@ -35,6 +35,9 @@ export function SettingsView({
   onRunDiagnostics,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const [portsInput, setPortsInput] = useState<string>(() =>
+    (settings.watched_ports ?? []).join(", "),
+  );
 
   const toggle = (key: keyof AppSettings) => {
     const next = { ...draft, [key]: !draft[key] } as AppSettings;
@@ -167,6 +170,44 @@ export function SettingsView({
                 }}
                 className="flex-1 accent-amber-500"
               />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950 p-4 space-y-2 md:col-span-2">
+            <div className="flex justify-between text-xs">
+              <span className="font-medium text-slate-900 dark:text-white">
+                Watched Local Dev Ports
+              </span>
+              <span className="font-mono text-slate-500 dark:text-neutral-400">
+                {(draft.watched_ports ?? []).length} ports
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={portsInput}
+                onChange={(e) => setPortsInput(e.target.value)}
+                placeholder="3000, 5173, 8080, 8000, 8765, 5432, 6379"
+                className="flex-1 rounded-lg border border-slate-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-white"
+              />
+              <button
+                onClick={() => {
+                  const parsed = Array.from(
+                    new Set(
+                      portsInput
+                        .split(/[,\s]+/)
+                        .map((s) => Number(s.trim()))
+                        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535),
+                    ),
+                  ).slice(0, 12);
+                  const next = { ...draft, watched_ports: parsed };
+                  setDraft(next);
+                  setPortsInput(parsed.join(", "));
+                  void onSaveSettings(next);
+                }}
+                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500"
+              >
+                Save Ports
+              </button>
             </div>
           </div>
         </div>

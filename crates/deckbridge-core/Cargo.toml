@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+arboard = "3.7"
 axum.workspace = true
 base64.workspace = true
 deckbridge-protocol = { path = "../deckbridge-protocol" }
@@ -34,13 +35,16 @@ uuid.workspace = true
 windows = { version = "0.61", features = [
     "Foundation",
     "Media_Control",
+    "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Shutdown",
     "Win32_System_Variant",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
 ] }
 
 [dev-dependencies]

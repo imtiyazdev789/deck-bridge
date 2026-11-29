@@ -1,6 +1,6 @@
 use std::{path::Path, process::Command};
 
-use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 
 use super::{
@@ -144,6 +144,66 @@ error "no active media session"
 "#
         );
         run_osascript(&script)?;
+        Ok(())
+    }
+
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice> {
+        let Ok(current) = std::process::Command::new("SwitchAudioSource")
+            .args(["-c", "-t", "output"])
+            .output()
+        else {
+            return vec![];
+        };
+        let default_name = String::from_utf8_lossy(&current.stdout).trim().to_string();
+        let Ok(list_out) = std::process::Command::new("SwitchAudioSource")
+            .args(["-a", "-t", "output"])
+            .output()
+        else {
+            return vec![];
+        };
+        String::from_utf8_lossy(&list_out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|name| AudioOutputDevice {
+                id: name.to_string(),
+                name: name.to_string(),
+                is_default: name == default_name,
+            })
+            .collect()
+    }
+
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()> {
+        if device_id.trim().is_empty() {
+            return Err(CoreError::ActionValidation(
+                "Audio output device_id cannot be empty".to_string(),
+            ));
+        }
+        let out = std::process::Command::new("SwitchAudioSource")
+            .args(["-t", "output", "-s", device_id])
+            .output()
+            .map_err(|e| {
+                CoreError::Adapter(format!(
+                    "SwitchAudioSource required on macOS to switch output: {e}"
+                ))
+            })?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(CoreError::Adapter(format!(
+                "SwitchAudioSource failed: {err}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn lock_workstation(&self) -> CoreResult<()> {
+        let out = std::process::Command::new("pmset")
+            .args(["displaysleepnow"])
+            .output()
+            .map_err(|e| CoreError::Adapter(format!("pmset displaysleepnow failed: {e}")))?;
+        if !out.status.success() {
+            return Err(CoreError::Adapter("pmset lock failed".to_string()));
+        }
         Ok(())
     }
 

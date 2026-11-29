@@ -68,6 +68,9 @@ pub enum ServerMessage {
         ram_total_mb: u32,
         gpu_load_pct: Option<f32>,
         gpu_vram_used_mb: Option<u32>,
+        gpu_vram_total_mb: Option<u32>,
+        gpu_power_watts: Option<f32>,
+        gpu_fan_pct: Option<u32>,
         net_rx_kbps: u32,
         net_tx_kbps: u32,
         media: Option<NowPlayingState>,
@@ -79,6 +82,8 @@ pub enum ServerMessage {
         disks: Vec<DiskUsage>,
         top_processes: Vec<ProcessSummary>,
         ai_usage: Vec<AiUsageSummary>,
+        audio_outputs: Vec<AudioOutputDevice>,
+        dev_ports: Vec<PortStatus>,
     },
     ActionResult {
         request_id: String,
@@ -197,6 +202,20 @@ pub struct AiUsageSummary {
     pub last_activity_ms: Option<f64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AudioOutputDevice {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PortStatus {
+    pub port: u16,
+    pub label: String,
+    pub open: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum HapticKind {
@@ -286,6 +305,9 @@ pub enum WidgetKind {
     BatteryHealth,
     ClaudeUsage,
     CodexUsage,
+    AudioOutputSwitcher,
+    PortMonitor,
+    ClipboardSnippet,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -308,6 +330,12 @@ pub enum ActionParams {
     MediaSeek {
         #[specta(type = specta_typescript::Number)]
         position_ms: u64,
+    },
+    AudioOutputSet {
+        device_id: String,
+    },
+    ClipboardCopy {
+        text: String,
     },
     ProcessKill {
         pid: u32,
@@ -349,6 +377,11 @@ pub enum ActionKind {
         key: MediaKeyKind,
     },
     MediaSeek,
+    AudioOutputSet,
+    ClipboardCopy {
+        text: String,
+    },
+    SystemLock,
     ProcessKillCapability,
     LaunchApp {
         executable: String,
@@ -556,6 +589,12 @@ pub struct AppSettings {
     pub webhook_port: u16,
     #[serde(default)]
     pub theme: ThemeMode,
+    #[serde(default = "default_watched_ports")]
+    pub watched_ports: Vec<u16>,
+}
+
+pub fn default_watched_ports() -> Vec<u16> {
+    vec![3000, 5173, 8080, 8000, 8765, 5432, 6379]
 }
 
 impl Default for AppSettings {
@@ -573,6 +612,7 @@ impl Default for AppSettings {
             webhook_enabled: false,
             webhook_port: 8766,
             theme: ThemeMode::Dark,
+            watched_ports: default_watched_ports(),
         }
     }
 }
@@ -827,6 +867,23 @@ pub fn default_actions() -> Vec<ActionDefinition> {
             id: "system.media_seek".to_string(),
             label: "Seek Media Position".to_string(),
             kind: ActionKind::MediaSeek,
+        },
+        ActionDefinition {
+            id: "system.audio_output_set".to_string(),
+            label: "Switch Audio Output".to_string(),
+            kind: ActionKind::AudioOutputSet,
+        },
+        ActionDefinition {
+            id: "system.clipboard_copy".to_string(),
+            label: "Copy to PC Clipboard".to_string(),
+            kind: ActionKind::ClipboardCopy {
+                text: String::new(),
+            },
+        },
+        ActionDefinition {
+            id: "system.lock_screen".to_string(),
+            label: "Lock Workstation".to_string(),
+            kind: ActionKind::SystemLock,
         },
         ActionDefinition {
             id: "system.process_kill".to_string(),

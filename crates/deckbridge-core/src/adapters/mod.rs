@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
+use deckbridge_protocol::{AudioOutputDevice, MediaKeyKind, NowPlayingState};
 use url::Url;
 
 use crate::error::CoreResult;
@@ -26,6 +26,9 @@ pub trait PlatformAdapter: Send + Sync {
     fn send_media_key(&self, key: MediaKeyKind) -> CoreResult<()>;
     fn read_now_playing(&self) -> Option<NowPlayingState>;
     fn seek_media(&self, position_ms: u64) -> CoreResult<()>;
+    fn list_audio_outputs(&self) -> Vec<AudioOutputDevice>;
+    fn set_audio_output(&self, device_id: &str) -> CoreResult<()>;
+    fn lock_workstation(&self) -> CoreResult<()>;
     fn launch_app(&self, exe: &Path, args: &[String], cwd: Option<&Path>) -> CoreResult<()>;
     fn launch_url(&self, url: &Url) -> CoreResult<()>;
     fn run_script(
@@ -83,6 +86,21 @@ pub(crate) fn run_direct_script(
     Ok(ScriptRunResult {
         exit_code: status.code().unwrap_or(-1),
     })
+}
+
+pub(crate) fn copy_to_system_clipboard(text: &str) -> CoreResult<()> {
+    if text.is_empty() {
+        return Err(crate::error::CoreError::ActionValidation(
+            "Clipboard text cannot be empty".to_string(),
+        ));
+    }
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| {
+        crate::error::CoreError::Adapter(format!("system clipboard unavailable: {e}"))
+    })?;
+    clipboard.set_text(text.to_string()).map_err(|e| {
+        crate::error::CoreError::Adapter(format!("failed to copy text to clipboard: {e}"))
+    })?;
+    Ok(())
 }
 
 pub(crate) fn friendly_media_source(raw: &str) -> String {
