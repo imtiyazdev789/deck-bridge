@@ -177,13 +177,17 @@ jobs:
     needs: [create-release, publish-desktop, build-android-apk]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - name: Generate SHA256SUMS and publish release publicly
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="${{ needs.create-release.outputs.tag }}"
+          rm -rf release-assets
           mkdir -p release-assets
-          gh release download "${TAG}" --dir release-assets
+          gh release download "${TAG}" --dir release-assets --clobber
           rm -f release-assets/SHA256SUMS.txt
           (cd release-assets && sha256sum * > ../SHA256SUMS.txt)
           gh release upload "${TAG}" SHA256SUMS.txt --clobber
