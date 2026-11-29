@@ -12,9 +12,9 @@ export type ActionDefinition = {
 	kind: ActionKind,
 };
 
-export type ActionKind = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
+export type ActionKind = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
 
-export type ActionParams = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
+export type ActionParams = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "media_seek"; position_ms: number } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
 
 export type ActionTestResult = {
 	ok: boolean,
@@ -28,6 +28,23 @@ export type AdbTunnelStatus = {
 	attached_devices: string[],
 	active: boolean,
 	last_error: string | null,
+};
+
+export type AiSessionStatus = "unavailable" | "idle" | "active" | "rate_limited";
+
+export type AiToolKind = "claude_code" | "codex";
+
+export type AiUsageSummary = {
+	tool: AiToolKind,
+	status: AiSessionStatus,
+	active_model: string | null,
+	tokens_5h: number,
+	tokens_today: number,
+	turns_5h: number,
+	context_pct: number | null,
+	rate_limit_pct: number | null,
+	reset_hint: string | null,
+	last_activity_ms: number | null,
 };
 
 export type AndroidThermalStatus = "none" | "light" | "moderate" | "severe" | "critical" | "emergency" | "shutdown";
@@ -167,6 +184,16 @@ export type LogLevel = "info" | "warn" | "error";
 
 export type MediaKeyKind = "play_pause" | "next" | "previous" | "stop";
 
+export type NowPlayingState = {
+	title: string,
+	artist: string | null,
+	source_app: string,
+	playing: boolean,
+	position_ms: number,
+	duration_ms: number,
+	can_seek: boolean,
+};
+
 /**  HTTP `POST /api/pair` request payload. */
 export type PairRequest = {
 	pin: string,
@@ -209,7 +236,7 @@ export type ProcessSummary = {
 };
 
 /**  Messages sent from the desktop server to connected mobile clients over `/ws`. */
-export type ServerMessage = { type: "auth_ok"; host_name: string; host_fp: string; active_layout: DeckLayout; tile_states: TileState[] } | { type: "auth_error"; code: AuthErrorCode; message: string } | { type: "telemetry_fast_tick"; timestamp_ms: number; cpu_load_pct: number; cpu_temp_c: number | null; ram_used_mb: number; ram_total_mb: number; gpu_load_pct: number | null; gpu_vram_used_mb: number | null; net_rx_kbps: number; net_tx_kbps: number } | { type: "telemetry_slow_tick"; timestamp_ms: number; gpu_temp_c: number | null; disks: DiskUsage[]; top_processes: ProcessSummary[] } | { type: "action_result"; request_id: string; ok: boolean; error: string | null; haptic: HapticKind | null } | { type: "layout_updated"; layout: DeckLayout } | { type: "tile_state_updated"; state: TileState } | { type: "approval_prompt"; approval_id: string; source: string; title: string; detail: string; expires_at_ms: number } | { type: "approval_resolved"; approval_id: string; reason: ApprovalCloseReason } | { type: "notification_toast"; title: string; body: string; level: ToastLevel } | { type: "pong"; seq: number };
+export type ServerMessage = { type: "auth_ok"; host_name: string; host_fp: string; active_layout: DeckLayout; tile_states: TileState[] } | { type: "auth_error"; code: AuthErrorCode; message: string } | { type: "telemetry_fast_tick"; timestamp_ms: number; cpu_load_pct: number; cpu_temp_c: number | null; ram_used_mb: number; ram_total_mb: number; gpu_load_pct: number | null; gpu_vram_used_mb: number | null; net_rx_kbps: number; net_tx_kbps: number; media: NowPlayingState | null } | { type: "telemetry_slow_tick"; timestamp_ms: number; gpu_temp_c: number | null; disks: DiskUsage[]; top_processes: ProcessSummary[]; ai_usage: AiUsageSummary[] } | { type: "action_result"; request_id: string; ok: boolean; error: string | null; haptic: HapticKind | null } | { type: "layout_updated"; layout: DeckLayout } | { type: "tile_state_updated"; state: TileState } | { type: "approval_prompt"; approval_id: string; source: string; title: string; detail: string; expires_at_ms: number } | { type: "approval_resolved"; approval_id: string; reason: ApprovalCloseReason } | { type: "notification_toast"; title: string; body: string; level: ToastLevel } | { type: "pong"; seq: number };
 
 export type ServerStateKind = "stopped" | "listening" | "connected";
 
@@ -269,4 +296,4 @@ export type WebhookNotifyRequest = {
 	level?: ToastLevel,
 };
 
-export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health";
+export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "now_playing" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health" | "claude_usage" | "codex_usage";

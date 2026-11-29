@@ -13,20 +13,30 @@ use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info};
 
-use crate::auth::unix_timestamp_ms;
+use crate::{
+    adapters::{PlatformAdapter, create_platform_adapter},
+    ai_monitor::AiUsageMonitor,
+    auth::unix_timestamp_ms,
+};
 
 #[derive(Clone)]
 pub struct TelemetryHub {
     tx: broadcast::Sender<ServerMessage>,
     wake: Arc<Notify>,
+    adapter: Arc<dyn PlatformAdapter>,
 }
 
 impl TelemetryHub {
     pub fn new() -> Self {
+        Self::with_adapter(Arc::from(create_platform_adapter()))
+    }
+
+    pub fn with_adapter(adapter: Arc<dyn PlatformAdapter>) -> Self {
         let (tx, _) = broadcast::channel(64);
         Self {
             tx,
             wake: Arc::new(Notify::new()),
+            adapter,
         }
     }
 
@@ -43,9 +53,10 @@ impl TelemetryHub {
     pub fn spawn_loop(&self, cancel: CancellationToken) {
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
+        let adapter = Arc::clone(&self.adapter);
 
         tokio::spawn(async move {
-            let mut collector = TelemetryCollector::new();
+            let mut collector = TelemetryCollector::with_adapter(adapter);
             let mut fast_tick_count: u64 = 0;
 
             loop {
@@ -98,10 +109,16 @@ pub struct TelemetryCollector {
     components: Option<Components>,
     nvml: Option<Nvml>,
     last_net_sample: Instant,
+    adapter: Arc<dyn PlatformAdapter>,
+    ai_monitor: AiUsageMonitor,
 }
 
 impl TelemetryCollector {
     pub fn new() -> Self {
+        Self::with_adapter(Arc::from(create_platform_adapter()))
+    }
+
+    pub fn with_adapter(adapter: Arc<dyn PlatformAdapter>) -> Self {
         let refresh = RefreshKind::nothing()
             .with_cpu(CpuRefreshKind::everything())
             .with_memory(MemoryRefreshKind::everything());
@@ -118,6 +135,8 @@ impl TelemetryCollector {
             components,
             nvml,
             last_net_sample: Instant::now(),
+            adapter,
+            ai_monitor: AiUsageMonitor::default(),
         }
     }
 
@@ -180,6 +199,7 @@ impl TelemetryCollector {
 
         let cpu_temp_c = self.read_cpu_temp();
         let (gpu_load_pct, gpu_vram_used_mb, _) = self.read_gpu_metrics();
+        let media = self.adapter.read_now_playing();
 
         ServerMessage::TelemetryFastTick {
             timestamp_ms: unix_timestamp_ms(),
@@ -191,6 +211,7 @@ impl TelemetryCollector {
             gpu_vram_used_mb: gpu_vram_used_mb.map(|v| v.min(u32::MAX as u64) as u32),
             net_rx_kbps,
             net_tx_kbps,
+            media,
         }
     }
 
@@ -247,12 +268,14 @@ impl TelemetryCollector {
         };
 
         let (_, _, gpu_temp_c) = self.read_gpu_metrics();
+        let ai_usage = self.ai_monitor.sample();
 
         ServerMessage::TelemetrySlowTick {
             timestamp_ms: unix_timestamp_ms(),
             gpu_temp_c,
             disks,
             top_processes,
+            ai_usage,
         }
     }
 

@@ -38,6 +38,7 @@ import {
 import { deckClient } from "../services/deckClient";
 import { TileRenderer } from "../components/widgets/TileRenderer";
 import { ProcessKillerModal } from "../components/modals/ProcessKillerModal";
+import { MediaControlModal } from "../components/modals/MediaControlModal";
 import { BridgeMascot, type MascotMood } from "../components/BridgeMascot";
 import { DeskClockModal, MainClockPill } from "../components/ClockWidget";
 import { useAppTheme } from "../hooks/useAppTheme";
@@ -69,6 +70,7 @@ export default function DeckScreen() {
   const gpuLoad = useTelemetryStore((s) => s.gpuLoadPct);
 
   const [procModalOpen, setProcModalOpen] = useState(false);
+  const [mediaModalOpen, setMediaModalOpen] = useState(false);
   const [clockModalOpen, setClockModalOpen] = useState(false);
   const [gridSize, setGridSize] = useState({ width: 0, height: 0 });
   const pagerRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
@@ -448,6 +450,7 @@ export default function DeckScreen() {
                           tile={tile}
                           onOpenProcessKiller={() => setProcModalOpen(true)}
                           onOpenNightClock={() => router.push("/night-clock")}
+                          onOpenMediaControls={() => setMediaModalOpen(true)}
                         />
                       </View>
                     );
@@ -462,6 +465,11 @@ export default function DeckScreen() {
       <ProcessKillerModal
         visible={procModalOpen}
         onClose={() => setProcModalOpen(false)}
+      />
+
+      <MediaControlModal
+        visible={mediaModalOpen}
+        onClose={() => setMediaModalOpen(false)}
       />
 
       <DeskClockModal

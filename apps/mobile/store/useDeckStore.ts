@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import type {
+  AiUsageSummary,
   AndroidThermalStatus,
   ConnectionStatus,
   DeckLayout,
   DiskUsage,
+  NowPlayingState,
   ProcessSummary,
   TileState,
   ToastLevel,
@@ -102,8 +104,10 @@ interface TelemetryState {
   gpuTempC: number | null;
   netRxKbps: number;
   netTxKbps: number;
+  media: NowPlayingState | null;
   disks: DiskUsage[];
   topProcesses: ProcessSummary[];
+  aiUsage: AiUsageSummary[];
   applyFast: (payload: {
     cpu_load_pct: number;
     cpu_temp_c: number | null;
@@ -113,11 +117,13 @@ interface TelemetryState {
     gpu_vram_used_mb: number | null;
     net_rx_kbps: number;
     net_tx_kbps: number;
+    media: NowPlayingState | null;
   }) => void;
   applySlow: (payload: {
     gpu_temp_c: number | null;
     disks: DiskUsage[];
     top_processes: ProcessSummary[];
+    ai_usage: AiUsageSummary[];
   }) => void;
 }
 
@@ -131,8 +137,10 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   gpuTempC: null,
   netRxKbps: 0,
   netTxKbps: 0,
+  media: null,
   disks: [],
   topProcesses: [],
+  aiUsage: [],
   applyFast: (p) =>
     set({
       cpuLoadPct: p.cpu_load_pct,
@@ -143,12 +151,14 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       gpuVramUsedMb: p.gpu_vram_used_mb,
       netRxKbps: p.net_rx_kbps,
       netTxKbps: p.net_tx_kbps,
+      media: p.media,
     }),
   applySlow: (p) =>
     set({
       gpuTempC: p.gpu_temp_c,
       disks: p.disks,
       topProcesses: p.top_processes,
+      aiUsage: p.ai_usage,
     }),
 }));
 

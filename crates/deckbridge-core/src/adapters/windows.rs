@@ -1,23 +1,35 @@
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use deckbridge_protocol::MediaKeyKind;
+use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
 use url::Url;
-use windows::Win32::{
-    Media::Audio::{
-        DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
-        EDataFlow, ERole, Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator,
-        MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
+use windows::{
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     },
-    System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-    },
-    UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
-        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+    Win32::{
+        Media::Audio::{
+            DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
+            EDataFlow, ERole, Endpoints::IAudioEndpointVolume, IMMDevice, IMMDeviceEnumerator,
+            MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia, eRender,
+        },
+        System::Com::{
+            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+        },
+        UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+            VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+        },
     },
 };
 
-use super::{PlatformAdapter, ScriptRunResult, run_direct_script, spawn_detached_direct};
+use super::{
+    PlatformAdapter, ScriptRunResult, friendly_media_source, run_direct_script,
+    spawn_detached_direct,
+};
 use crate::error::{CoreError, CoreResult};
 
 pub struct WindowsAdapter;
@@ -230,6 +242,113 @@ impl PlatformAdapter for WindowsAdapter {
             MediaKeyKind::Stop => VK_MEDIA_STOP,
         };
         send_vk(vk)
+    }
+
+    fn read_now_playing(&self) -> Option<NowPlayingState> {
+        const WINDOWS_TO_UNIX_EPOCH_100NS: i64 = 116_444_736_000_000_000;
+
+        let _com = ComScope::enter().ok()?;
+        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .ok()?
+            .get()
+            .ok()?;
+        let session = manager.GetCurrentSession().ok()?;
+
+        let playback_info = session.GetPlaybackInfo().ok()?;
+        let status = playback_info.PlaybackStatus().ok()?;
+        if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Closed {
+            return None;
+        }
+        let playing = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        let can_seek = playback_info
+            .Controls()
+            .and_then(|c| c.IsPlaybackPositionEnabled())
+            .unwrap_or(false);
+
+        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let title = props.Title().map(|s| s.to_string()).unwrap_or_default();
+        if title.trim().is_empty() {
+            return None;
+        }
+        let artist_raw = props.Artist().map(|s| s.to_string()).unwrap_or_default();
+        let artist = if artist_raw.trim().is_empty() {
+            None
+        } else {
+            Some(artist_raw.trim().to_string())
+        };
+
+        let source_raw = session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let source_app = friendly_media_source(&source_raw);
+
+        let timeline = session.GetTimelineProperties().ok();
+        let (position_ms, duration_ms) = if let Some(tl) = timeline {
+            let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
+            let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
+            let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+            let duration_ms = ((end - start).max(0) / 10_000) as u64;
+            let mut pos_ms = ((pos - start).max(0) / 10_000) as u64;
+
+            if playing
+                && let Ok(updated) = tl.LastUpdatedTime()
+                && updated.UniversalTime > 0
+                && let Ok(since_epoch) = SystemTime::now().duration_since(UNIX_EPOCH)
+            {
+                let now_100ns = (since_epoch.as_millis() as i64)
+                    .saturating_mul(10_000)
+                    .saturating_add(WINDOWS_TO_UNIX_EPOCH_100NS);
+                let delta_ms = (now_100ns - updated.UniversalTime).max(0) as u64 / 10_000;
+                // Only apply reasonable drift deltas (< 12 hours) to avoid clock-jump anomalies.
+                if delta_ms < 43_200_000 {
+                    pos_ms = pos_ms.saturating_add(delta_ms);
+                }
+            }
+
+            if duration_ms > 0 {
+                pos_ms = pos_ms.min(duration_ms);
+            }
+            (pos_ms, duration_ms)
+        } else {
+            (0, 0)
+        };
+
+        Some(NowPlayingState {
+            title: title.trim().to_string(),
+            artist,
+            source_app,
+            playing,
+            position_ms,
+            duration_ms,
+            can_seek: can_seek && duration_ms > 0,
+        })
+    }
+
+    fn seek_media(&self, position_ms: u64) -> CoreResult<()> {
+        let _com = ComScope::enter()?;
+        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .map_err(|e| CoreError::Adapter(format!("media session manager unavailable: {e}")))?
+            .get()
+            .map_err(|e| CoreError::Adapter(format!("media session lookup failed: {e}")))?;
+        let session = manager
+            .GetCurrentSession()
+            .map_err(|e| CoreError::Adapter(format!("no active media session: {e}")))?;
+
+        let ticks = i64::try_from(position_ms)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(10_000);
+        let applied = session
+            .TryChangePlaybackPositionAsync(ticks)
+            .map_err(|e| CoreError::Adapter(format!("seek rejected: {e}")))?
+            .get()
+            .map_err(|e| CoreError::Adapter(format!("seek failed: {e}")))?;
+        if !applied {
+            return Err(CoreError::Adapter(
+                "active player declined position seek".to_string(),
+            ));
+        }
+        Ok(())
     }
 
     fn launch_app(&self, exe: &Path, args: &[String], cwd: Option<&Path>) -> CoreResult<()> {

@@ -197,6 +197,23 @@ fn execute_sync(
                 toggle_state: None,
             })
         }
+        ActionKind::MediaSeek => {
+            let position_ms = match params {
+                Some(ActionParams::MediaSeek { position_ms }) => position_ms,
+                _ => {
+                    return Err(CoreError::ActionValidation(
+                        "MediaSeek requires MediaSeek { position_ms }".to_string(),
+                    ));
+                }
+            };
+            adapter.seek_media(position_ms)?;
+            Ok(ActionExecutionOutcome {
+                message: "Seeked media".to_string(),
+                haptic: HapticKind::Light,
+                exit_code: None,
+                toggle_state: None,
+            })
+        }
         ActionKind::ProcessKillCapability => {
             let pid = match params {
                 Some(ActionParams::ProcessKill { pid }) => pid,
@@ -345,6 +362,12 @@ mod tests {
             Ok(true)
         }
         fn send_media_key(&self, _: deckbridge_protocol::MediaKeyKind) -> CoreResult<()> {
+            Ok(())
+        }
+        fn read_now_playing(&self) -> Option<deckbridge_protocol::NowPlayingState> {
+            None
+        }
+        fn seek_media(&self, _: u64) -> CoreResult<()> {
             Ok(())
         }
         fn launch_app(&self, _: &Path, _: &[String], _: Option<&Path>) -> CoreResult<()> {

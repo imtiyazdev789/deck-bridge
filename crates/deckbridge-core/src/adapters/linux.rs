@@ -1,9 +1,12 @@
 use std::{path::Path, process::Command};
 
-use deckbridge_protocol::MediaKeyKind;
+use deckbridge_protocol::{MediaKeyKind, NowPlayingState};
 use url::Url;
 
-use super::{PlatformAdapter, ScriptRunResult, run_direct_script, spawn_detached_direct};
+use super::{
+    PlatformAdapter, ScriptRunResult, friendly_media_source, run_direct_script,
+    spawn_detached_direct,
+};
 use crate::error::{CoreError, CoreResult};
 
 pub struct LinuxAdapter;
@@ -95,6 +98,58 @@ impl PlatformAdapter for LinuxAdapter {
             MediaKeyKind::Stop => "stop",
         };
         run_cmd("playerctl", &[arg])?;
+        Ok(())
+    }
+
+    fn read_now_playing(&self) -> Option<NowPlayingState> {
+        let out = run_cmd(
+            "playerctl",
+            &[
+                "metadata",
+                "--format",
+                "{{status}}\t{{playerName}}\t{{title}}\t{{artist}}\t{{position}}\t{{mpris:length}}",
+            ],
+        )
+        .ok()?;
+        let line = out.lines().next()?.trim_end();
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 6 {
+            return None;
+        }
+        let status = parts[0].trim();
+        let title = parts[2].trim();
+        if status.eq_ignore_ascii_case("Stopped") || title.is_empty() {
+            return None;
+        }
+        let source_app = friendly_media_source(parts[1]);
+        let artist_raw = parts[3].trim();
+        let artist = if artist_raw.is_empty() {
+            None
+        } else {
+            Some(artist_raw.to_string())
+        };
+        let pos_us = parts[4].trim().parse::<u64>().unwrap_or(0);
+        let len_us = parts[5].trim().parse::<u64>().unwrap_or(0);
+        let duration_ms = len_us / 1000;
+        let position_ms = if duration_ms > 0 {
+            (pos_us / 1000).min(duration_ms)
+        } else {
+            pos_us / 1000
+        };
+        Some(NowPlayingState {
+            title: title.to_string(),
+            artist,
+            source_app,
+            playing: status.eq_ignore_ascii_case("Playing"),
+            position_ms,
+            duration_ms,
+            can_seek: duration_ms > 0,
+        })
+    }
+
+    fn seek_media(&self, position_ms: u64) -> CoreResult<()> {
+        let secs = format!("{:.3}", position_ms as f64 / 1000.0);
+        run_cmd("playerctl", &["position", &secs])?;
         Ok(())
     }
 

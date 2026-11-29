@@ -70,6 +70,7 @@ pub enum ServerMessage {
         gpu_vram_used_mb: Option<u32>,
         net_rx_kbps: u32,
         net_tx_kbps: u32,
+        media: Option<NowPlayingState>,
     },
     TelemetrySlowTick {
         #[specta(type = specta_typescript::Number)]
@@ -77,6 +78,7 @@ pub enum ServerMessage {
         gpu_temp_c: Option<f32>,
         disks: Vec<DiskUsage>,
         top_processes: Vec<ProcessSummary>,
+        ai_usage: Vec<AiUsageSummary>,
     },
     ActionResult {
         request_id: String,
@@ -148,6 +150,51 @@ pub struct ProcessSummary {
     #[specta(type = specta_typescript::Number)]
     pub cpu_pct: f32,
     pub ram_mb: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct NowPlayingState {
+    pub title: String,
+    pub artist: Option<String>,
+    pub source_app: String,
+    pub playing: bool,
+    #[specta(type = specta_typescript::Number)]
+    pub position_ms: u64,
+    #[specta(type = specta_typescript::Number)]
+    pub duration_ms: u64,
+    pub can_seek: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AiToolKind {
+    ClaudeCode,
+    Codex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AiSessionStatus {
+    Unavailable,
+    Idle,
+    Active,
+    RateLimited,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiUsageSummary {
+    pub tool: AiToolKind,
+    pub status: AiSessionStatus,
+    pub active_model: Option<String>,
+    #[specta(type = specta_typescript::Number)]
+    pub tokens_5h: u64,
+    #[specta(type = specta_typescript::Number)]
+    pub tokens_today: u64,
+    pub turns_5h: u32,
+    pub context_pct: Option<f32>,
+    pub rate_limit_pct: Option<f32>,
+    pub reset_hint: Option<String>,
+    pub last_activity_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -223,6 +270,7 @@ pub enum WidgetKind {
     VolumeSlider,
     BrightnessSlider,
     MediaController,
+    NowPlaying,
     CpuGauge,
     RamGauge,
     GpuGauge,
@@ -236,6 +284,8 @@ pub enum WidgetKind {
     CompanionBot,
     SystemOverview,
     BatteryHealth,
+    ClaudeUsage,
+    CodexUsage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -249,11 +299,25 @@ pub struct TileState {
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ActionParams {
-    VolumeSet { level_pct: u8 },
-    VolumeStep { delta_pct: i8 },
-    ProcessKill { pid: u32 },
-    SwitchScene { scene_name: String },
-    TimerCommand { op: TimerOp },
+    VolumeSet {
+        level_pct: u8,
+    },
+    VolumeStep {
+        delta_pct: i8,
+    },
+    MediaSeek {
+        #[specta(type = specta_typescript::Number)]
+        position_ms: u64,
+    },
+    ProcessKill {
+        pid: u32,
+    },
+    SwitchScene {
+        scene_name: String,
+    },
+    TimerCommand {
+        op: TimerOp,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -284,6 +348,7 @@ pub enum ActionKind {
     MediaKey {
         key: MediaKeyKind,
     },
+    MediaSeek,
     ProcessKillCapability,
     LaunchApp {
         executable: String,
@@ -757,6 +822,11 @@ pub fn default_actions() -> Vec<ActionDefinition> {
             kind: ActionKind::MediaKey {
                 key: MediaKeyKind::Previous,
             },
+        },
+        ActionDefinition {
+            id: "system.media_seek".to_string(),
+            label: "Seek Media Position".to_string(),
+            kind: ActionKind::MediaSeek,
         },
         ActionDefinition {
             id: "system.process_kill".to_string(),

@@ -16,7 +16,7 @@ interface StudioViewProps {
   onPublish: (layout: DeckLayout) => void;
 }
 
-type PaletteCategory = "all" | "control" | "system" | "clock" | "fun";
+type PaletteCategory = "all" | "control" | "system" | "ai" | "clock" | "fun";
 
 interface PalettePreset {
   id: string;
@@ -60,7 +60,19 @@ const WIDGET_PALETTE: PalettePreset[] = [
     category: "control",
     label: "Media Controls",
     tileLabel: "Media",
-    description: "Prev / Play-Pause / Next transport",
+    description: "Track info, scrub bar & playback controls",
+    defaultAccent: "#EC4899",
+    defaultIcon: "music",
+    defaultActionId: "system.media_play_pause",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-now-playing",
+    kind: "now_playing",
+    category: "control",
+    label: "Now Playing",
+    tileLabel: "Now Playing",
+    description: "Live track title, player app & timeline scrub",
     defaultAccent: "#EC4899",
     defaultIcon: "music",
     defaultActionId: "system.media_play_pause",
@@ -215,6 +227,30 @@ const WIDGET_PALETTE: PalettePreset[] = [
     defaultIcon: "battery",
   },
 
+  // AI & Coding Assistants
+  {
+    id: "preset-claude-usage",
+    kind: "claude_usage",
+    category: "ai",
+    label: "Claude Usage",
+    tileLabel: "Claude",
+    description: "Rolling 5h tokens, turns, model & reset status",
+    defaultAccent: "#FB923C",
+    defaultIcon: "sparkles",
+    defaultColSpan: 2,
+  },
+  {
+    id: "preset-codex-usage",
+    kind: "codex_usage",
+    category: "ai",
+    label: "Codex Usage",
+    tileLabel: "Codex",
+    description: "5h token usage, context % & quota status",
+    defaultAccent: "#22C55E",
+    defaultIcon: "terminal",
+    defaultColSpan: 2,
+  },
+
   // Clocks & Focus
   {
     id: "preset-analog-clock",
@@ -274,6 +310,7 @@ const CATEGORY_TABS: { id: PaletteCategory; label: string }[] = [
   { id: "all", label: "All" },
   { id: "control", label: "Controls" },
   { id: "system", label: "System" },
+  { id: "ai", label: "AI & Coding" },
   { id: "clock", label: "Clocks" },
   { id: "fun", label: "Buddy" },
 ];

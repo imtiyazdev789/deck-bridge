@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod adapters;
+pub mod ai_monitor;
 pub mod auth;
 pub mod diagnostics;
 pub mod discovery;
@@ -96,8 +97,8 @@ impl CoreEngine {
             committed_layout: Arc::new(RwLock::new(layout.unwrap_or_else(default_deck_layout))),
             draft_layout: Arc::new(RwLock::new(None)),
             tile_states: Arc::new(RwLock::new(HashMap::new())),
-            actions: Arc::new(ActionExecutor::new(adapter, action_list)),
-            telemetry: TelemetryHub::new(),
+            actions: Arc::new(ActionExecutor::new(Arc::clone(&adapter), action_list)),
+            telemetry: TelemetryHub::with_adapter(adapter),
             hub: Arc::new(ConnectionHub::default()),
             approvals: Arc::new(PendingApprovals::default()),
             webhook_secret: Arc::new(RwLock::new(secret)),

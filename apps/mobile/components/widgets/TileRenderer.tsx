@@ -14,10 +14,12 @@ import {
   Gauge,
   Globe,
   HardDrive,
+  Maximize2,
   MemoryStick,
   Mic,
   MicOff,
   Music,
+  Pause,
   Play,
   Power,
   Rocket,
@@ -34,7 +36,7 @@ import {
   Watch,
   Zap,
 } from "lucide-react-native";
-import type { DeckTile, WidgetKind } from "@deckbridge/protocol";
+import type { AiUsageSummary, DeckTile, WidgetKind } from "@deckbridge/protocol";
 import {
   useConnectionStore,
   useDeckStore,
@@ -50,6 +52,7 @@ interface TileRendererProps {
   tile: DeckTile;
   onOpenProcessKiller: () => void;
   onOpenNightClock?: () => void;
+  onOpenMediaControls?: () => void;
 }
 
 function resolveTileIcon(
@@ -142,6 +145,7 @@ function resolveTileIcon(
     case "brightness_slider":
       return <Sun size={size} color={color} />;
     case "media_controller":
+    case "now_playing":
       return <Music size={size} color={color} />;
     case "pomodoro_timer":
       return <Timer size={size} color={color} />;
@@ -151,7 +155,10 @@ function resolveTileIcon(
     case "analog_clock":
       return <Clock size={size} color={color} />;
     case "companion_bot":
+    case "claude_usage":
       return <Sparkles size={size} color={color} />;
+    case "codex_usage":
+      return <Terminal size={size} color={color} />;
     case "battery_health":
       return <Battery size={size} color={color} />;
     default:
@@ -166,7 +173,28 @@ function formatRate(kbps: number): string {
   return `${kbps} KB/s`;
 }
 
-const TouchSlider = React.memo(
+export function formatMediaTime(ms: number): string {
+  const totalSecs = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSecs / 3600);
+  const mins = Math.floor((totalSecs % 3600) / 60);
+  const secs = totalSecs % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toFixed(1)}M`;
+  }
+  if (tokens >= 1_000) {
+    return `${(tokens / 1_000).toFixed(1)}k`;
+  }
+  return String(tokens);
+}
+
+export const TouchSlider = React.memo(
   ({
     valuePct,
     accent,
@@ -775,8 +803,411 @@ const PomodoroTileBody = React.memo(
   },
 );
 
+const MediaInteractiveCard = React.memo(
+  ({
+    tile,
+    tileIcon,
+    accent,
+    theme,
+    showSkipControls,
+    onOpenMediaControls,
+  }: {
+    tile: DeckTile;
+    tileIcon: React.ReactNode;
+    accent: string;
+    theme: AppThemeColors;
+    showSkipControls: boolean;
+    onOpenMediaControls?: () => void;
+  }) => {
+    const media = useTelemetryStore((s) => s.media);
+    const [scrubPct, setScrubPct] = useState<number | null>(null);
+    const lastSeekSentMs = useRef(0);
+    const clearScrubTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (clearScrubTimer.current) clearTimeout(clearScrubTimer.current);
+      };
+    }, []);
+
+    const hasDuration = Boolean(media && media.duration_ms > 0);
+    const livePct =
+      media && media.duration_ms > 0
+        ? Math.min(100, Math.max(0, Math.round((media.position_ms / media.duration_ms) * 100)))
+        : 0;
+    const displayPct = scrubPct ?? livePct;
+    const displayPosMs =
+      media && media.duration_ms > 0 && scrubPct !== null
+        ? Math.round((scrubPct / 100) * media.duration_ms)
+        : (media?.position_ms ?? 0);
+
+    const sendSeek = (pct: number, force = false) => {
+      if (!media || media.duration_ms <= 0 || !media.can_seek) return;
+      const now = Date.now();
+      if (!force && now - lastSeekSentMs.current < 160) return;
+      lastSeekSentMs.current = now;
+      const position_ms = Math.round((pct / 100) * media.duration_ms);
+      void deckClient.invokeAction("system.media_seek", {
+        kind: "media_seek",
+        position_ms,
+      });
+    };
+
+    const isPlaying = Boolean(media?.playing);
+    const badgeLabel = media ? media.source_app.toUpperCase() : "IDLE";
+    const compactTrackLine = media
+      ? media.artist
+        ? `${media.title} · ${media.artist}`
+        : media.title
+      : "Nothing playing · Tap to open";
+
+    return (
+      <View
+        style={[
+          styles.tile,
+          styles.mediaTilePad,
+          {
+            backgroundColor: theme.tile,
+            borderColor: isPlaying ? `${accent}55` : theme.border,
+          },
+        ]}
+      >
+        <View style={[styles.accentRail, { backgroundColor: accent }]} />
+        <View style={styles.headerRow}>
+          <View style={[styles.iconChipCompact, { backgroundColor: `${accent}20` }]}>
+            {tileIcon}
+          </View>
+          <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
+            {tile.label}
+          </Text>
+          <View
+            style={[
+              styles.statePill,
+              { backgroundColor: isPlaying ? `${accent}22` : theme.pillBg },
+            ]}
+          >
+            <Text
+              style={[styles.statePillText, { color: isPlaying ? accent : theme.muted }]}
+              numberOfLines={1}
+            >
+              {badgeLabel}
+            </Text>
+          </View>
+          {onOpenMediaControls && (
+            <Pressable
+              onPress={onOpenMediaControls}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.mediaOpenBtn,
+                {
+                  backgroundColor: pressed ? `${accent}28` : theme.pillBg,
+                },
+              ]}
+            >
+              <Maximize2 size={12} color={theme.textSecondary} />
+            </Pressable>
+          )}
+        </View>
+
+        {showSkipControls ? (
+          <>
+            <Pressable onPress={onOpenMediaControls} style={styles.mediaCompactTrackStrip}>
+              <View style={styles.mediaCompactLineRow}>
+                <Text
+                  style={[styles.mediaCompactTitle, { color: media ? theme.text : theme.muted }]}
+                  numberOfLines={1}
+                >
+                  {compactTrackLine}
+                </Text>
+                {hasDuration && (
+                  <Text style={[styles.mediaTimeText, { color: theme.textSecondary }]}>
+                    {formatMediaTime(displayPosMs)}/{formatMediaTime(media?.duration_ms ?? 0)}
+                  </Text>
+                )}
+              </View>
+              <LinearBar pct={displayPct} fillColor={accent} trackColor={theme.pillBg} height={3.5} />
+            </Pressable>
+
+            <View style={styles.mediaControlsCompact}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaBtnCompact,
+                  {
+                    backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                    borderColor: theme.border,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_prev")}
+              >
+                <SkipBack size={15} color={theme.textSecondary} />
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaPrimaryBtnCompact,
+                  {
+                    backgroundColor: pressed ? accent : `${accent}29`,
+                    borderColor: `${accent}88`,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_play_pause")}
+              >
+                {isPlaying ? (
+                  <Pause size={16} color={accent} fill={`${accent}44`} />
+                ) : (
+                  <Play size={16} color={accent} fill={`${accent}44`} />
+                )}
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaBtnCompact,
+                  {
+                    backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
+                    borderColor: theme.border,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_next")}
+              >
+                <SkipForward size={15} color={theme.textSecondary} />
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Pressable onPress={onOpenMediaControls} style={styles.nowPlayingMeta}>
+              <View style={styles.nowPlayingTextCol}>
+                <Text style={[styles.nowPlayingTitle, { color: theme.text }]} numberOfLines={1}>
+                  {media ? media.title : "Nothing Playing"}
+                </Text>
+                <Text
+                  style={[styles.nowPlayingArtist, { color: theme.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  {media?.artist
+                    ? media.artist
+                    : media
+                      ? isPlaying
+                        ? "Playing on PC · Tap to open"
+                        : "Paused · Tap to open"
+                      : "Play YouTube, Spotify or VLC on PC"}
+                </Text>
+              </View>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.mediaInlinePlayBtn,
+                  {
+                    backgroundColor: pressed ? accent : `${accent}26`,
+                    borderColor: `${accent}88`,
+                  },
+                ]}
+                onPress={() => void deckClient.invokeAction("system.media_play_pause")}
+              >
+                {isPlaying ? (
+                  <Pause size={15} color={accent} fill={`${accent}44`} />
+                ) : (
+                  <Play size={15} color={accent} fill={`${accent}44`} />
+                )}
+              </Pressable>
+            </Pressable>
+
+            <View style={styles.mediaScrubWrap}>
+              <TouchSlider
+                valuePct={displayPct}
+                disabled={!media?.can_seek || !hasDuration}
+                accent={accent}
+                trackColor={theme.pillBg}
+                thumbBorderColor={theme.card}
+                onChange={(pct) => {
+                  if (clearScrubTimer.current) {
+                    clearTimeout(clearScrubTimer.current);
+                    clearScrubTimer.current = null;
+                  }
+                  setScrubPct(pct);
+                  sendSeek(pct, false);
+                }}
+                onCommit={(pct) => {
+                  setScrubPct(pct);
+                  sendSeek(pct, true);
+                  clearScrubTimer.current = setTimeout(() => {
+                    setScrubPct(null);
+                  }, 350);
+                }}
+              />
+              <View style={styles.mediaTimeRow}>
+                <Text style={[styles.mediaTimeText, { color: theme.textSecondary }]}>
+                  {hasDuration ? formatMediaTime(displayPosMs) : "--:--"}
+                </Text>
+                <Text style={[styles.mediaTimeText, { color: theme.muted }]}>
+                  {hasDuration ? formatMediaTime(media?.duration_ms ?? 0) : "--:--"}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
+      </View>
+    );
+  },
+);
+
+function statusLabelForAi(
+  summary?: AiUsageSummary,
+): { label: string; tone: "active" | "limit" | "muted" } {
+  if (!summary || summary.status === "unavailable") {
+    return { label: "NO DATA", tone: "muted" };
+  }
+  if (summary.status === "rate_limited") {
+    return { label: "LIMIT", tone: "limit" };
+  }
+  if (summary.status === "active") {
+    return { label: "ACTIVE", tone: "active" };
+  }
+  return { label: "IDLE", tone: "muted" };
+}
+
+const AiUsageTileBody = React.memo(
+  ({
+    tool,
+    accent,
+    theme,
+  }: {
+    tool: "claude_code" | "codex";
+    accent: string;
+    theme: AppThemeColors;
+  }) => {
+    const item = useTelemetryStore((s) => s.aiUsage.find((u) => u.tool === tool));
+    const toolName = tool === "claude_code" ? "Claude Code" : "Codex CLI";
+
+    if (!item || item.status === "unavailable") {
+      return (
+        <View style={styles.metricBody}>
+          <Text style={[styles.aiEmptyTitle, { color: theme.textSecondary }]}>
+            No sessions yet
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.muted }]} numberOfLines={2}>
+            Run {toolName} on PC to view 5h usage and session status
+          </Text>
+        </View>
+      );
+    }
+
+    const barPct = item.rate_limit_pct ?? item.context_pct ?? null;
+    const barLabel = item.rate_limit_pct !== null ? "5h Quota" : "Context";
+    const barColor =
+      barPct === null
+        ? accent
+        : barPct >= 90
+          ? theme.danger
+          : barPct >= 65
+            ? "#F59E0B"
+            : accent;
+
+    return (
+      <View style={styles.aiBody}>
+        <View style={styles.aiTopStats}>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.text }]}>
+              {formatCompactTokens(item.tokens_5h)}
+            </Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>5h tokens</Text>
+          </View>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.text }]}>{item.turns_5h}</Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>5h turns</Text>
+          </View>
+          <View style={styles.aiStatCol}>
+            <Text style={[styles.aiBigStat, { color: theme.textSecondary }]}>
+              {formatCompactTokens(item.tokens_today)}
+            </Text>
+            <Text style={[styles.aiStatLabel, { color: theme.muted }]}>Today</Text>
+          </View>
+        </View>
+
+        {barPct !== null && (
+          <View style={styles.aiBarWrap}>
+            <View style={styles.listRow}>
+              <Text style={[styles.aiBarLabel, { color: theme.textSecondary }]} numberOfLines={1}>
+                {item.active_model ? `${barLabel} · ${item.active_model}` : barLabel}
+              </Text>
+              <Text style={[styles.aiBarPct, { color: barColor }]}>{Math.round(barPct)}%</Text>
+            </View>
+            <LinearBar pct={barPct} fillColor={barColor} trackColor={theme.pillBg} height={5} />
+          </View>
+        )}
+
+        {barPct === null && item.active_model && (
+          <Text style={[styles.aiModelLine, { color: theme.textSecondary }]} numberOfLines={1}>
+            Model: {item.active_model}
+          </Text>
+        )}
+
+        {item.reset_hint && (
+          <View
+            style={[
+              styles.aiResetBanner,
+              {
+                backgroundColor:
+                  item.status === "rate_limited" ? theme.dangerBg : theme.pillBg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.aiResetText,
+                {
+                  color:
+                    item.status === "rate_limited" ? theme.dangerText : theme.textSecondary,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {item.reset_hint}
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+  },
+);
+
+const AiHeaderStatusPill = React.memo(
+  ({
+    tool,
+    theme,
+  }: {
+    tool: "claude_code" | "codex";
+    theme: AppThemeColors;
+  }) => {
+    const item = useTelemetryStore((s) => s.aiUsage.find((u) => u.tool === tool));
+    const badge = statusLabelForAi(item);
+    const pillBg =
+      badge.tone === "limit"
+        ? theme.dangerBg
+        : badge.tone === "active"
+          ? theme.successBg
+          : theme.pillBg;
+    const textColor =
+      badge.tone === "limit"
+        ? theme.dangerText
+        : badge.tone === "active"
+          ? theme.success
+          : theme.muted;
+    return (
+      <View style={[styles.statePill, { backgroundColor: pillBg }]}>
+        <Text style={[styles.statePillText, { color: textColor }]}>{badge.label}</Text>
+      </View>
+    );
+  },
+);
+
 export const TileRenderer = React.memo(
-  ({ tile, onOpenProcessKiller, onOpenNightClock }: TileRendererProps) => {
+  ({
+    tile,
+    onOpenProcessKiller,
+    onOpenNightClock,
+    onOpenMediaControls,
+  }: TileRendererProps) => {
     const [volumePct, setVolumePct] = useState(50);
     const [brightnessPct, setBrightnessPct] = useState(65);
     const [pomoMins, setPomoMins] = useState(25);
@@ -858,69 +1289,16 @@ export const TileRenderer = React.memo(
       isActive,
     );
 
-    if (tile.widget === "media_controller") {
+    if (tile.widget === "media_controller" || tile.widget === "now_playing") {
       return (
-        <View
-          style={[
-            styles.tile,
-            {
-              backgroundColor: theme.tile,
-              borderColor: theme.border,
-            },
-          ]}
-        >
-          <View style={[styles.accentRail, { backgroundColor: accent }]} />
-          <View style={styles.headerRow}>
-            <View style={[styles.iconChip, { backgroundColor: `${accent}20` }]}>{tileIcon}</View>
-            <Text style={[styles.tileLabel, { color: theme.text }]} numberOfLines={1}>
-              {tile.label}
-            </Text>
-            <View style={[styles.statePill, { backgroundColor: theme.pillBg }]}>
-              <Text style={[styles.statePillText, { color: theme.muted }]}>TRANSPORT</Text>
-            </View>
-          </View>
-
-          <View style={styles.mediaControls}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaBtn,
-                {
-                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                  borderColor: theme.border,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_prev")}
-            >
-              <SkipBack size={19} color={theme.textSecondary} />
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaPrimaryBtn,
-                {
-                  backgroundColor: pressed ? accent : `${accent}29`,
-                  borderColor: `${accent}88`,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_play_pause")}
-            >
-              <Play size={21} color={accent} fill={`${accent}44`} />
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.mediaBtn,
-                {
-                  backgroundColor: pressed ? theme.tilePressed : theme.pillBg,
-                  borderColor: theme.border,
-                },
-              ]}
-              onPress={() => void deckClient.invokeAction("system.media_next")}
-            >
-              <SkipForward size={19} color={theme.textSecondary} />
-            </Pressable>
-          </View>
-        </View>
+        <MediaInteractiveCard
+          tile={tile}
+          tileIcon={tileIcon}
+          accent={accent}
+          theme={theme}
+          showSkipControls={tile.widget === "media_controller"}
+          onOpenMediaControls={onOpenMediaControls}
+        />
       );
     }
 
@@ -1101,7 +1479,9 @@ export const TileRenderer = React.memo(
       tile.widget === "system_overview" ||
       tile.widget === "clock_badge" ||
       tile.widget === "analog_clock" ||
-      tile.widget === "companion_bot";
+      tile.widget === "companion_bot" ||
+      tile.widget === "claude_usage" ||
+      tile.widget === "codex_usage";
 
     const handlePress = () => {
       if (tile.widget === "process_killer") {
@@ -1241,6 +1621,12 @@ export const TileRenderer = React.memo(
                 <Text style={[styles.statePillText, { color: theme.dangerText }]}>INSPECT</Text>
               </View>
             )}
+            {tile.widget === "claude_usage" && (
+              <AiHeaderStatusPill tool="claude_code" theme={theme} />
+            )}
+            {tile.widget === "codex_usage" && (
+              <AiHeaderStatusPill tool="codex" theme={theme} />
+            )}
           </View>
 
           {tile.widget === "cpu_gauge" && <CpuGaugeBody accent={accent} theme={theme} />}
@@ -1258,6 +1644,12 @@ export const TileRenderer = React.memo(
           )}
           {tile.widget === "companion_bot" && <CompanionBotBody accent={accent} theme={theme} />}
           {tile.widget === "battery_health" && <BatteryHealthBody accent={accent} theme={theme} />}
+          {tile.widget === "claude_usage" && (
+            <AiUsageTileBody tool="claude_code" accent={accent} theme={theme} />
+          )}
+          {tile.widget === "codex_usage" && (
+            <AiUsageTileBody tool="codex" accent={accent} theme={theme} />
+          )}
           {tile.widget === "stopwatch_timer" && (
             <View style={styles.metricBody}>
               <Text style={[styles.clockVal, { color: swRunning ? accent : theme.text }]}>
@@ -1606,5 +1998,154 @@ const styles = StyleSheet.create({
   codeText: {
     fontSize: 10,
     fontFamily: "monospace",
+  },
+  nowPlayingMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  nowPlayingTextCol: {
+    flex: 1,
+    gap: 1,
+  },
+  nowPlayingTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  nowPlayingArtist: {
+    fontSize: 11.5,
+    fontWeight: "500",
+  },
+  mediaInlinePlayBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaScrubWrap: {
+    gap: 2,
+  },
+  mediaTimeRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  mediaTimeText: {
+    fontSize: 10,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  mediaTilePad: {
+    paddingVertical: 8,
+  },
+  iconChipCompact: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaOpenBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaCompactTrackStrip: {
+    gap: 4,
+    justifyContent: "center",
+  },
+  mediaCompactLineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  mediaCompactTitle: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
+  mediaControlsCompact: {
+    flexDirection: "row",
+    justifyContent: "space-evenly",
+    alignItems: "center",
+    gap: 8,
+  },
+  mediaBtnCompact: {
+    flex: 1,
+    maxWidth: 68,
+    height: 28,
+    borderRadius: 9,
+    borderWidth: 1,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  mediaPrimaryBtnCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  aiBody: {
+    gap: 6,
+    marginTop: 4,
+    justifyContent: "center",
+    flex: 1,
+  },
+  aiEmptyTitle: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  aiTopStats: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: 6,
+  },
+  aiStatCol: {
+    flex: 1,
+  },
+  aiBigStat: {
+    fontSize: 16,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  aiStatLabel: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  aiBarWrap: {
+    gap: 3,
+  },
+  aiBarLabel: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    flex: 1,
+  },
+  aiBarPct: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  aiModelLine: {
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  aiResetBanner: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  aiResetText: {
+    fontSize: 10,
+    fontWeight: "700",
   },
 });

@@ -60,11 +60,11 @@ export type ActionDefinition_Serialize = {
 
 export type ActionKind = ActionKind_Serialize | ActionKind_Deserialize;
 
-export type ActionKind_Deserialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir?: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir?: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
+export type ActionKind_Deserialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir?: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir?: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
 
-export type ActionKind_Serialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
+export type ActionKind_Serialize = { type: "system_volume_step"; delta_pct: number } | { type: "system_volume_set" } | { type: "system_mute_toggle" } | { type: "system_mic_mute_toggle" } | { type: "media_key"; key: MediaKeyKind } | { type: "media_seek" } | { type: "process_kill_capability" } | { type: "launch_app"; executable: string; args: string[]; working_dir: string | null } | { type: "launch_url"; url: string } | { type: "run_script"; executable: string; args: string[]; working_dir: string | null; report_exit_code: boolean } | { type: "pomodoro_control"; focus_minutes: number; break_minutes: number };
 
-export type ActionParams = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
+export type ActionParams = { kind: "volume_set"; level_pct: number } | { kind: "volume_step"; delta_pct: number } | { kind: "media_seek"; position_ms: number } | { kind: "process_kill"; pid: number } | { kind: "switch_scene"; scene_name: string } | { kind: "timer_command"; op: TimerOp };
 
 export type ActionTestResult = ActionTestResult_Serialize | ActionTestResult_Deserialize;
 
@@ -365,7 +365,7 @@ export type WebhookConfigView = {
 	running: boolean,
 };
 
-export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health";
+export type WidgetKind = "action_button" | "toggle_button" | "volume_slider" | "brightness_slider" | "media_controller" | "now_playing" | "cpu_gauge" | "ram_gauge" | "gpu_gauge" | "network_meter" | "disk_list" | "process_killer" | "pomodoro_timer" | "clock_badge" | "analog_clock" | "stopwatch_timer" | "companion_bot" | "system_overview" | "battery_health" | "claude_usage" | "codex_usage";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
